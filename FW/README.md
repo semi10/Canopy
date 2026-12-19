@@ -30,6 +30,38 @@ esptool --port $CANOPY_PORT chip-id   # read-only sanity check: ESP32-C6FH4, 4 M
 ```
 The by-id name contains the board's MAC; adjust it for another board.
 
-_Build, flash and monitor steps are written in Phase 0 (tasks 0.3 and 0.4)._
+### Build, flash and monitor
+```sh
+cd FW
+idf.py build
+idf.py -p $CANOPY_PORT flash monitor     # Ctrl+] leaves the monitor
+```
+`idf.py flash` writes the bootloader, partition table, `otadata` and the app to `ota_0`. It does not touch `nvs` or `log`. To wipe everything (settings, bonds, log): `idf.py -p $CANOPY_PORT erase-flash`.
 
-Note: hold the C6 button while plugging in USB to force download mode.
+The board resets into the bootloader through the USB Serial/JTAG port, so no button press is needed. If it ever stops responding, hold the button while plugging in USB to force download mode.
+
+### Debug console
+The monitor shows the log and a `canopy>` prompt. Commands:
+
+| Command | Does |
+|---------|------|
+| `help` | List commands |
+| `version` | Firmware, ESP-IDF and chip versions |
+| `heap` | Free heap |
+| `parts` | Flash partitions, marking the running app |
+| `led <r> <g> <b>` / `led off` / `led cycle` | Phase 0 smoke test: set the RGB LED, or resume the red-green-blue-white cycle |
+| `restart` | Reboot |
+
+After a crash: `idf.py -p $CANOPY_PORT coredump-info`.
+
+## Layout
+| Path | Contents |
+|------|----------|
+| `main/` | `app_main`, debug console (`app_console.c`), Phase 0 smoke test (`smoke_led.c`) |
+| `components/leds/` | RGB LED (WS2812 via `espressif/led_strip`); blue LED in task 1.7 |
+| `partitions.csv` | Flash layout ([ADR-003](DECISIONS.md)) |
+| `sdkconfig.defaults` | Build configuration; `sdkconfig` is generated and not committed ([ADR-002](DECISIONS.md)) |
+| `dependencies.lock` | Exact component versions, committed |
+
+More hardware modules (moisture, pump, button, ir, log, ble) are added as components in later phases.
+

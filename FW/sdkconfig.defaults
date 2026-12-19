@@ -1,0 +1,16 @@
+# Source of truth for the build configuration (FW ADR-002).
+# sdkconfig is generated from this file and is not committed.
+
+CONFIG_IDF_TARGET="esp32c6"
+
+# Flash and partitions (FW ADR-003)
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Logging and console over the built-in USB Serial/JTAG
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# Crash dumps to the coredump partition, read with `idf.py coredump-info`
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y

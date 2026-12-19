@@ -25,3 +25,55 @@ FW-specific ADRs. System-wide decisions (framework, protocol, log design, safety
 - **Floating "latest" or the `release/v6.1` branch**: rejected. Builds would not be reproducible.
 
 **Consequences**: Managed components (for example `espressif/led_strip`) must support IDF 6.1. Some examples and forum answers online still target v5 APIs and need adapting.
+
+---
+
+## ADR-002: Build configuration: `sdkconfig.defaults` is the source, `dependencies.lock` is committed
+
+**Date**: 2026-12-19
+**Status**: Accepted
+
+**Context**: ESP-IDF generates `sdkconfig` (about 2,000 lines) from `sdkconfig.defaults`, and the component manager writes `dependencies.lock` with the exact versions of downloaded components.
+
+**Decision**: Only `FW/sdkconfig.defaults` is committed; `FW/sdkconfig` is generated and ignored. A setting changed in `menuconfig` must be copied into `sdkconfig.defaults` to count. `FW/dependencies.lock` **is** committed, so every build uses the same component versions (for example `espressif/led_strip` 3.1.1).
+
+**Reasoning**: The defaults file shows only what Canopy deliberately changes, so diffs stay readable. The lock file makes builds reproducible, which is the same goal as pinning IDF in ADR-001.
+
+**Alternatives considered**:
+- **Commit `sdkconfig`**: rejected. Huge diffs that hide the few real choices, and it churns on every IDF update.
+- **Ignore `dependencies.lock`** (the original `.gitignore`): rejected. Component versions could drift between machines.
+
+---
+
+## ADR-003: Flash partition layout with two app slots
+
+**Date**: 2026-12-19
+**Status**: Accepted
+
+**Context**: 4 MB flash. The log needs its own 256 KB partition (System ADR-006). Changing the partition table later requires erasing the whole flash, which loses the log and the BLE bonds.
+
+**Decision** (`FW/partitions.csv`):
+
+| Partition | Type | Offset | Size |
+|-----------|------|--------|------|
+| `nvs` | data/nvs | 0x9000 | 80 KB |
+| `otadata` | data/ota | 0x1D000 | 8 KB |
+| `phy_init` | data/phy | 0x1F000 | 4 KB |
+| `ota_0` | app | 0x20000 | 1.75 MB |
+| `ota_1` | app | 0x1E0000 | 1.75 MB |
+| `log` | data/0x40 | 0x3A0000 | 256 KB |
+| `coredump` | data/coredump | 0x3E0000 | 64 KB |
+| spare | | 0x3F0000 | 64 KB |
+
+**Reasoning**:
+- **Two app slots, though OTA updates are not planned**: firmware is updated over USB. The slots cost nothing (the app is about 0.25 MB now and expected under 1 MB), and they let OTA (for example over BLE from the Host) be added later without re-partitioning.
+- **NVS 80 KB**: settings, calibration and bonds need far less. The space before the 64 KB-aligned first app slot would otherwise be lost, and a bigger NVS wears more slowly.
+- **Core dump**: a crash in the office can be read back later over USB (`idf.py coredump-info`).
+- **Log subtype 0x40**: the first custom data subtype; the firmware finds it by its label `log`.
+
+**Alternatives considered**:
+- **Single factory app slot**: rejected by Semion. It frees space nothing needs and makes OTA a re-partitioning job.
+- **Default 24 KB NVS**: rejected. Same flash use, less wear headroom.
+
+**Consequences**: The app must stay under 1.75 MB. `idf.py build` checks this.
+
