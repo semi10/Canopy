@@ -16,19 +16,20 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 ## Phase 1: Hardware bring-up
 - [ ] 1.1 Moisture: ADC1 channel 1 (GPIO1) with ADC calibration; console command prints averaged raw readings
 - [ ] 1.2 Pump: GPIO2 on/off with a hard timeout; console command `pump <seconds>`
-- [ ] 1.3 Power the Watering Unit's 5 V directly from the 2 A supply (red wire not connected to the C6's Grove 5 V; GND shared). Semion measures the pump's current (steady and start-up) and checks the C6 doesn't reset or show ADC noise while pumping
+- [ ] 1.3 Power the Watering Unit's 5 V directly from the 2 A supply (red wire not connected to the C6's Grove 5 V; GND shared). Semion measures the pump's current (steady and start-up) and checks the C6 doesn't reset or show ADC noise while pumping. Also run from the supply alone (no PC on USB) and confirm normal behaviour: IDF drops console output when no USB host is attached, so nothing should stall
 - [ ] 1.4 Confirm the pump stays off while the C6 boots or resets (PUMP_EN pull-down)
 - [ ] 1.5 Measure pump flow (Semion: run 30 s into a measuring cup), then set the pump cap and update ADR-007
 - [ ] 1.6 Button GPIO9: debounced short press, 2 s hold and triple press events
 - [ ] 1.7 Blue LED GPIO7: off / steady / 2 Hz blink modes
 - [ ] 1.8 RGB LED: set colour, green-to-red gradient, 1 Hz red blink
 - [ ] 1.9 IR LED GPIO3: RMT carrier (38 kHz) test pattern, verified with Semion's IR receiver and logic analyzer
-- [ ] 1.10 Console diagnostics: `tasks` (per-task stack headroom) and `log_level <tag> <level>`
+- [ ] 1.10 Console diagnostics: `tasks` (per-task stack headroom) and `log_level <tag> <level>`; NimBLE log level down to warnings
+- [ ] 1.11 Core dump check: a `crash` console command; confirm `idf.py coredump-info` reads the dump and it fits the 64 KB partition
 
 **Done when**: each peripheral works from a console command; the pump flow is measured.
 
 ## Phase 2: Moisture model and settings
-- [ ] 2.1 Settings in NVS: critical %, pump run time, soak delay, waterings per day, calibration dry/wet
+- [ ] 2.1 Settings in NVS: critical %, pump run time, soak delay, waterings per day, calibration dry/wet. Decide what boot does when NVS needs an erase (format change): today it erases silently, losing settings and bonds
 - [ ] 2.2 Two-point calibration capture (dry/wet) and the raw-to-% conversion
 - [ ] 2.3 RGB gradient driven by the current %
 - [ ] 2.4 Calibrate with the real pot (Semion)

@@ -13,7 +13,7 @@
 - Advertised name (complete local name): **`Canopy`**. FW `CANOPY_BLE_DEVICE_NAME`, Host `canopy_proto::DEVICE_NAME`.
 - Legacy (BLE 4.x) advertising, general discoverable. Flags + name only; the service UUID is added in Phase 5.
 - Phase 0: **non-connectable**. Phase 5 makes it connectable with bonding and the pairing window.
-- Clients identify the C6 by name for now. Phase 5 may switch to the service UUID.
+- Clients identify the C6 by name for now. Anything can advertise this name, so from Phase 5 clients **must** identify the C6 by its bond and the Canopy service UUID, not by name.
 
 ## Service sketch (to be finalised)
 
