@@ -1,0 +1,113 @@
+# Canopy: System Overview
+
+Approved plan: 2026-12-19. The original request is in [InitialPlan.md](InitialPlan.md); the reasoning behind each choice is in [DECISIONS.md](DECISIONS.md).
+
+## Goals
+
+1. **Plant care:** measure soil moisture every hour, log it, and water the plant automatically when it is at or below a user-set critical level.
+2. **AC control:** send IR commands to the office AC (power, mode, temperature, fan) on request from the Host.
+3. **Host:** a Windows 11 tray app that shows status, raises faults, controls watering and the AC, and shows the log.
+
+The C6 must work fully on its own: the PC is on during work hours only.
+
+## Hardware
+
+| Item | Detail |
+|------|--------|
+| MCU board | M5Stack NanoC6: ESP32-C6FH4 (RISC-V, 160 MHz, 4 MB flash), BLE 5.3 only (no Bluetooth Classic) |
+| Power | 5 V 2 A USB supply, always on, no sleep modes. Feeds the C6 and, directly, the Watering Unit's pump |
+| Watering unit | M5Stack Watering Unit (U101): capacitive moisture sensor + 5 W pump |
+| AC | Brand and model TBD. The C6 sits about 4 m from the AC, aimed straight at its IR receiver (about 0°) |
+| PC | Windows 11, built-in Bluetooth LE |
+
+### NanoC6 pin map
+
+| Function | GPIO | Notes |
+|----------|------|-------|
+| IR LED | 3 | Range 632 cm at 0°, 83 cm at 45°. No IR receiver on board |
+| RGB LED (WS2812) data | 20 | Status LED. The board's separate power LED is not controllable |
+| RGB LED power enable | 19 | Must be driven high before the RGB LED works |
+| Blue LED | 7 | BLE pairing/connection indicator |
+| Button | 9 | Also the boot strap pin: held at power-up it enters download mode |
+| Grove white | 1 | Moisture analog output (ADC1 channel 1) |
+| Grove yellow | 2 | PUMP_EN |
+| Grove 5 V / GND | | 5 V at 600 mA max. Too little for the 5 W pump: the Watering Unit's 5 V is fed directly from the 2 A USB supply (see FW roadmap task 1.3); only GND, analog and PUMP_EN go to the C6 |
+
+There is no battery-backed RTC: the Host sets the clock on every connect.
+
+## Behaviour (firmware)
+
+### Moisture measurement and calibration
+- The C6 samples the sensor every hour (averaging several ADC reads).
+- Two-point linear calibration: the Host sends **Calibrate dry** and **Calibrate wet** commands, and the C6 stores its own raw reading as 0 % and 100 %.
+- The flash log stores the **raw** reading. Calibration changes are logged as events, so the % for any record can be computed with the calibration that was active then.
+- The C6 converts raw to % itself. **Only % goes over Bluetooth.** Raw readings appear only on the USB debug console.
+
+### Automatic watering
+- Watering happens only when a sample is **at or below the critical level**, and only if both the critical level and the pump run time have been set from the Host. Otherwise the pump never runs.
+- After the pump stops, the C6 waits the **soak delay** (Host setting, default 15 min) and takes a check sample.
+  - Above critical: watering OK.
+  - Still at or below critical: **fault**.
+- **Waterings per day:** Host setting, default 1, firmware ceiling 4. This is only a ceiling; it never causes watering by itself.
+- **Pump run time cap:** 60 s to start with. Semion measures the pump's flow during bring-up, and the cap is then fixed from that.
+
+### Fault
+- Raised when the check sample after a watering is still at or below critical.
+- Sent to the Host immediately, or on the next connection.
+- While active: the RGB LED blinks red at 1 Hz and automatic watering is blocked.
+- Cleared by acknowledging from the Host or a short press of the C6 button.
+- Manual watering is still allowed during a fault. The fault stays raised.
+
+### Manual watering
+- From the Host: a start command runs the pump for the set run time; a second command stops it early.
+- From the button: a 2 s hold starts manual watering, and another press stops it.
+- Needs the pump run time to be set; otherwise nothing happens.
+
+### Button
+| Gesture | Action |
+|---------|--------|
+| Short press | Acknowledge fault |
+| Hold 2 s | Start manual watering (press again to stop) |
+| Triple press | Open a 1-minute BLE pairing window |
+
+### LEDs
+- **RGB (GPIO20):** colour interpolated from green (100 %) to red (at or below critical). Blinks red at 1 Hz during a fault.
+- **Blue (GPIO7):** blinks at 2 Hz during the pairing window, steady on while any device is connected, otherwise off.
+
+### Log
+- Append-only ring buffer in its own 256 KB flash partition, about 2 years of data.
+- Fixed-size records: time, sequence number, raw reading, type, flags, CRC.
+- Each sample carries a status flag: *no watering needed*, *watering triggered*, *watering OK*, *watering failed (fault)*.
+- Event records: manual watering start/stop, fault acknowledged (by Host or button), settings changed, calibration changed, boot, time set.
+- Until the clock is synced after a power loss, records carry uptime and an *unsynced* flag. The Host fixes them up using sequence numbers.
+
+### AC control
+- The C6 keeps the desired AC state (power, mode, temperature, fan) in NVS and sends a full IR frame on every change. Most AC protocols send the whole state each time.
+- There is no feedback from the AC: the Host shows the last state sent.
+- Protocol: TBD after Semion captures the remote's frames with a logic analyzer and IR receiver.
+- No AC schedules in version 1. If added later, they run on the C6.
+
+### Bluetooth LE
+- GATT peripheral. The contract is in [PROTOCOL.md](PROTOCOL.md).
+- Up to 2 simultaneous connections and several stored bonds (PC now, Android phone later).
+- Bonding without a passkey. New devices can only pair during the 1-minute window opened by a triple press; otherwise only bonded devices may connect.
+- Plain, documented little-endian byte layouts, so any client language (Rust, Kotlin) can implement them.
+
+## Behaviour (Host)
+
+- Tauri 2 + Rust, BLE via `btleplug`. Ships as a portable `Canopy.exe` with no installer (Windows 11 includes WebView2).
+- Runs in the background from the system tray. Closing the window hides it to the tray. Autostart with Windows.
+- Tray icon:
+  - **Normal:** Canopy tree-crown icon that fades from green toward yellow as moisture approaches critical (about 8 steps).
+  - **Disconnected:** greyed out.
+  - **Fault:** red "!".
+  - **Tooltip:** exact values, for example "Soil 47 % · AC Cool 24 °C".
+- Windows toast notification on fault only, including a fault found on reconnect.
+- Window: moisture status, fault acknowledge, manual watering start/stop, settings, calibration, AC control panel, and a log viewer with a chart.
+- Sets the C6 clock on every connect.
+- A command-line tool (`canopy-cli`) shares the BLE and protocol code. It is used to test the firmware before the UI exists.
+
+## Future (out of current scope)
+- Android app (possibly Tauri 2 mobile).
+- AC schedules on the C6.
+- Multi-point calibration curve.

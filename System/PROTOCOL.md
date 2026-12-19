@@ -1,0 +1,24 @@
+# Canopy BLE Protocol
+
+**Status**: Draft outline. Version 1 is written in Phase 5. Any change updates FW, Host and this file in the same PR.
+
+## Principles
+- GATT peripheral on the C6; the Host and the future phone app are centrals.
+- Only bonded devices may connect. New bonds only during the 1-minute pairing window (triple press).
+- All values are little-endian with fixed layouts. Every characteristic payload starts with a 1-byte layout version.
+- Moisture is always sent as % (0-100). Raw readings never go over BLE.
+- Up to 2 simultaneous connections. Notifications go to every subscribed client.
+
+## Service sketch (to be finalised)
+
+| Characteristic | Access | Purpose |
+|----------------|--------|---------|
+| Status | Read, Notify | Moisture %, fault flag, pump state, AC state, time-synced flag |
+| Settings | Read, Write | Critical %, pump run time, soak delay, waterings per day |
+| Command | Write | Set time, acknowledge fault, manual watering start/stop, calibrate dry/wet, AC set state |
+| Log | Write (request), Notify (records) | Fetch records by sequence-number range, paged |
+
+## Open questions for Phase 5
+- MTU and paging size for log transfer.
+- Command acknowledgement: write-with-response only, or a separate result notification.
+- AC state layout, which depends on the AC's protocol.

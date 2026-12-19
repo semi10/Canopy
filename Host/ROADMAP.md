@@ -1,0 +1,38 @@
+# Canopy Host: Roadmap
+
+Tauri 2 + Rust tray app and `canopy-cli`. System phases are in [System/ROADMAP.md](../System/ROADMAP.md).
+
+## Phase 0: Setup
+- [ ] 0.1 Pick and pin Rust, Tauri 2 and `btleplug` versions; record as a Host ADR
+- [ ] 0.2 Cargo workspace: `canopy-proto` (layouts), `canopy-ble` (btleplug), `canopy-cli`, Tauri app
+- [ ] 0.3 `canopy-cli scan` finds the C6 advertising as "Canopy" (on Linux first)
+- [ ] 0.4 Decide how Windows builds are produced (build on the Windows PC vs cross-compile) and document it
+
+**Done when**: `canopy-cli scan` sees the C6.
+
+## Phase 5 (with FW): CLI
+- [ ] 5.1 `canopy-proto` implements `System/PROTOCOL.md` v1 with round-trip tests
+- [ ] 5.2 CLI commands: status, settings get/set, time sync, ack, water start/stop, calibrate dry/wet, log fetch, AC set
+- [ ] 5.3 Bonding from Windows (check `btleplug` limits; fall back to WinRT if needed)
+
+**Done when**: every FW feature can be driven from the CLI on Windows.
+
+## Phase 7: Tray app
+- [ ] 7.1 Design the Canopy tree-crown icon (16/20/24/32 px), about 8 green-to-yellow steps, grey and red "!" variants
+- [ ] 7.2 Tray: icon states, tooltip text, menu; closing the window hides it to the tray
+- [ ] 7.3 Background BLE connection with auto-reconnect and time sync on connect
+- [ ] 7.4 Main window: status, fault acknowledge, manual watering toggle, settings, calibration
+- [ ] 7.5 AC control panel (shows last state sent)
+- [ ] 7.6 Log viewer with chart and event list
+- [ ] 7.7 Toast notification on fault; single instance; autostart
+- [ ] 7.8 Portable `Canopy.exe` build; full-day test on the office PC (Semion)
+
+**Done when**: a full workday runs with the window closed and the icon is always correct.
+
+## Progress
+
+| Phase | Status | Started | Completed |
+|-------|--------|---------|-----------|
+| 0. Setup | Not started | | |
+| 5. CLI | Not started | | |
+| 7. Tray app | Not started | | |

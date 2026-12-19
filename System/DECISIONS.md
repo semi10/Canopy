@@ -1,0 +1,140 @@
+# Architecture Decisions Log (system level)
+
+Decisions that affect both FW and Host. Part-specific decisions live in `FW/DECISIONS.md` and `Host/DECISIONS.md`.
+Format: lightweight ADR. Each entry answers **what was decided, why, and what was rejected**.
+
+---
+
+## ADR-001: Firmware framework: ESP-IDF (C)
+
+**Date**: 2026-12-19
+**Status**: Accepted
+
+**Context**: The NanoC6 (ESP32-C6) needs BLE, IR transmission, a WS2812 LED, ADC, NVS settings and a flash log. This project prioritises a working device over learning.
+
+**Decision**: ESP-IDF in C, on FreeRTOS.
+
+**Reasoning**: Espressif's own SDK has official drivers and examples for everything needed on the C6: NimBLE, RMT (IR), `led_strip`, ADC calibration, NVS, partition tables and OTA.
+
+**Alternatives considered**:
+- **Rust (esp-hal + embassy + trouble)**: rejected. The BLE stack matured only recently and there are fewer examples. The benefit of sharing protocol code shrinks because a future Android app won't be Rust.
+- **Zephyr 4.x**: rejected. The NanoC6 board exists, but the ESP32 port trails ESP-IDF, the board is not in the 3.7 LTS used before, and IR would be fully custom.
+- **Arduino core**: rejected. It is harder to structure and test, and its PlatformIO support for core 3.x lags.
+
+---
+
+## ADR-002: Host framework: Tauri 2 + Rust
+
+**Date**: 2026-12-19
+**Status**: Accepted
+
+**Context**: The Windows 11 app must live in the system tray with a changing icon, show notifications, and talk BLE.
+
+**Decision**: Tauri 2 with a Rust backend. BLE via `btleplug` (WinRT backend).
+
+**Reasoning**: Built-in tray support (`tray-icon` feature) with runtime `set_icon` / `set_tooltip`, plus official autostart, single-instance and notification plugins. Semion knows and likes the stack. The web UI suits the log chart, and Tauri 2 can also target Android later.
+
+**Alternatives considered**:
+- **C# / .NET (WPF/WinUI)**: rejected. It is a new stack and offers no Android reuse.
+- **Rust + egui**: rejected. The UI is plainer and tray integration is fiddlier.
+- **Python, Electron**: rejected. Packaging is poor (Python) and memory use is heavy (Electron).
+
+**Consequences**: Tray events and tooltips don't work on Linux, so tray behaviour must be tested on Windows. `btleplug` has limited pairing control, which may need direct WinRT calls.
+
+---
+
+## ADR-003: Repository layout: one monorepo, root CLAUDE.md importing System docs
+
+**Date**: 2026-12-19
+**Status**: Accepted
+
+**Decision**: One git repository `Canopy/` with `System/`, `FW/` and `Host/`, pushed to a private GitHub repository. A root `CLAUDE.md` imports the shared System docs.
+
+**Reasoning**: A protocol change touches FW, Host and `PROTOCOL.md` together, and one commit keeps them in step. Claude Code loads `CLAUDE.md` from the start folder and its parents, never from siblings. A root file is therefore the only way every FW and Host session sees the shared context.
+
+**Alternatives considered**:
+- **Three repos**: rejected. Protocol changes would need coordinated commits across repositories.
+- **`System/CLAUDE.md` alone**: rejected. It would never be loaded from `FW/` or `Host/`.
+
+---
+
+## ADR-004: Link: Bluetooth LE GATT, bonding with a button-opened pairing window
+
+**Date**: 2026-12-19
+**Status**: Accepted
+
+**Context**: The ESP32-C6 has no Bluetooth Classic. In an office, anyone with a BLE app could otherwise run the pump or change the AC. No Wi-Fi is used.
+
+**Decision**: A custom GATT service. Only bonded devices may connect. A triple press on the C6 button opens a 1-minute pairing window, with no passkey. Up to 2 simultaneous connections and several stored bonds. The blue LED blinks at 2 Hz during the window and stays steady on while connected.
+
+**Reasoning**: The C6 has no screen, so a physical button press proves presence without a passkey to remember. Two connections leave room for the planned Android app.
+
+**Alternatives considered**:
+- **Fixed passkey**: rejected. It is something extra to remember, and it is baked into the firmware.
+- **No protection**: rejected. Anyone nearby could control the device.
+- **Wi-Fi + SNTP for time**: rejected. Office network policy, and Host time sync is enough.
+
+---
+
+## ADR-005: Protocol encoding: plain documented little-endian layouts
+
+**Date**: 2026-12-19
+**Status**: Accepted
+
+**Decision**: Every characteristic and message is a fixed, versioned, little-endian byte layout documented in `PROTOCOL.md`. There is no language-specific serialization (postcard, protobuf).
+
+**Reasoning**: The firmware is C, the Host is Rust, and a future Android app may be Kotlin. Plain layouts are trivial in all three.
+
+---
+
+## ADR-006: Log and calibration: raw readings in flash, % computed by the C6
+
+**Date**: 2026-12-19
+**Status**: Accepted
+
+**Decision**: The append-only flash log stores raw ADC readings plus calibration-change events. The C6 converts raw to % using the calibration active when each record was made, and sends **only %** over BLE. Two-point linear calibration (dry = 0 %, wet = 100 %). Raw values are visible only on the USB debug console.
+
+**Reasoning**: History is never locked to an old scale. Records stay small. All clients (PC, future phone) display % with no calibration logic.
+
+**Alternatives considered**:
+- **Store % only**: rejected. Recalibration would leave history on mixed scales.
+- **Send raw and let clients convert**: rejected. Every client would have to reimplement the conversion.
+- **Reference-sensor curve fit**: deferred. Precision isn't critical. Raw storage keeps it possible later.
+
+---
+
+## ADR-007: Watering safety rules
+
+**Date**: 2026-12-19
+**Status**: Accepted
+
+**Decision**:
+- Automatic watering only when a sample is at or below critical **and** both the critical level and the pump run time are set.
+- Check sample after a configurable soak delay (default 15 min). If still at or below critical, raise a fault, which blocks automatic watering.
+- Waterings per day: Host setting, default 1, firmware ceiling 4. This is only a ceiling.
+- Pump run time: 60 s cap to start with, refined after measuring the pump's flow.
+- Manual watering is allowed during a fault.
+
+**Reasoning**: The fault rule covers an empty tank or a sensor pulled out of the soil. The caps keep a bad setting or a sensor failure from flooding the office.
+
+---
+
+## ADR Template (copy for new entries)
+
+```markdown
+## ADR-NNN: [Title]
+
+**Date**: YYYY-MM-DD
+**Status**: Proposed | Accepted | Superseded by ADR-XXX
+
+**Context**: What problem or choice prompted this decision?
+
+**Decision**: What was decided.
+
+**Reasoning**: Why this option.
+
+**Alternatives considered**:
+- **Option X**: rejected because ...
+
+**Consequences**: What this decision makes easier or harder going forward.
+```

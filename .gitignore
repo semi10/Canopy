@@ -1,0 +1,21 @@
+# Claude Code local settings
+.claude/settings.local.json
+
+# ESP-IDF (FW)
+FW/build/
+FW/managed_components/
+FW/sdkconfig.old
+FW/dependencies.lock
+
+# Rust / Tauri (Host)
+Host/**/target/
+Host/**/node_modules/
+Host/**/dist/
+Host/src-tauri/gen/
+
+# Editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
