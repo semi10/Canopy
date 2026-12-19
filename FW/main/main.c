@@ -14,7 +14,9 @@ void app_main(void)
     ESP_LOGI(TAG, "Canopy %s starting", esp_app_get_description()->version);
 
     ESP_ERROR_CHECK(smoke_led_start());
-    ESP_ERROR_CHECK(app_console_start());
 
-    ESP_LOGI(TAG, "Ready. Type 'help' for commands.");
+    /* Log before the REPL starts: its prompt and the terminal probe
+     * (linenoiseProbe, about 0.5 s) would otherwise interleave with this line. */
+    ESP_LOGI(TAG, "Boot complete");
+    ESP_ERROR_CHECK(app_console_start());
 }

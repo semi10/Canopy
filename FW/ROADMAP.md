@@ -6,10 +6,10 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 - [x] 0.1 Pick and pin the ESP-IDF version (latest stable release); record it as an FW ADR: **v6.1.1**, FW ADR-001
 - [x] 0.2 Install ESP-IDF on Linux (Semion), verify `idf.py --version`: v6.1.1 in `~/esp`; board read back as ESP32-C6FH4 rev v0.2, 4 MB flash
 - [x] 0.3 Create the ESP-IDF project skeleton in `FW/` (target `esp32c6`), component layout, `.gitignore`: builds clean; FW ADR-002
-- [ ] 0.4 Build and flash a smoke test: GPIO19 high, WS2812 on GPIO20 cycles colours (Semion flashes and confirms)
+- [x] 0.4 Build and flash a smoke test: GPIO19 high, WS2812 on GPIO20 cycles colours (Semion flashes and confirms): red, green, blue, white confirmed 2026-12-19
 - [ ] 0.5 Minimal NimBLE advertising as "Canopy"; confirm it is visible from a phone BLE app or `canopy-cli`
-- [ ] 0.6 Enable logging and an interactive debug console over USB serial: written; confirm on the board
-- [ ] 0.7 Partition table with a 256 KB log partition, NVS and room for OTA: written (FW ADR-003); confirm with `parts` on the board
+- [x] 0.6 Enable logging and an interactive debug console over USB serial: `canopy>` REPL confirmed (`version`, `parts`)
+- [x] 0.7 Partition table with a 256 KB log partition, NVS and room for OTA: FW ADR-003, confirmed with `parts`
 
 **Done when**: the C6 blinks the RGB LED, advertises over BLE, and logs over USB.
 
@@ -23,6 +23,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 - [ ] 1.7 Blue LED GPIO7: off / steady / 2 Hz blink modes
 - [ ] 1.8 RGB LED: set colour, green-to-red gradient, 1 Hz red blink
 - [ ] 1.9 IR LED GPIO3: RMT carrier (38 kHz) test pattern, verified with Semion's IR receiver and logic analyzer
+- [ ] 1.10 Console diagnostics: `tasks` (per-task stack headroom) and `log_level <tag> <level>`
 
 **Done when**: each peripheral works from a console command; the pump flow is measured.
 
