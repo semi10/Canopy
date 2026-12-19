@@ -1,0 +1,52 @@
+# Builds the Windows Host binaries: Canopy.exe (tray app) and canopy-cli.exe.
+# Host ADR-002. Download them from the run's "Artifacts" section.
+name: Host Windows build
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["Host/**", ".github/workflows/host-windows.yml"]
+  push:
+    branches: [main]
+    paths: ["Host/**", ".github/workflows/host-windows.yml"]
+    tags: ["host-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    defaults:
+      run:
+        working-directory: Host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Installs the exact version from Host/rust-toolchain.toml.
+      - name: Rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: Host
+
+      - name: Test
+        run: cargo test --workspace --exclude canopy-app --locked
+
+      # custom-protocol = production Tauri build (what the Tauri CLI would enable).
+      - name: Build release
+        run: cargo build --release --locked -p canopy-cli -p canopy-app --features canopy-app/custom-protocol
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canopy-windows-${{ github.sha }}
+          path: |
+            Host/target/release/Canopy.exe
+            Host/target/release/canopy-cli.exe
+          if-no-files-found: error
+          retention-days: 30

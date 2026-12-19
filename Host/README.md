@@ -12,7 +12,10 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 sudo apt-get install -y build-essential pkg-config libssl-dev libdbus-1-dev \
     libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
 ```
-Windows build steps are decided in Host task 0.4.
+## Windows binaries
+Built by GitHub Actions ([Host ADR-002](DECISIONS.md)) on pull requests and pushes to `main` that change `Host/`, on `host-v*` tags, and on demand (Actions tab, **Host Windows build**, **Run workflow**). Open the run on GitHub and download **canopy-windows-<commit>** under *Artifacts*. It contains `Canopy.exe` and `canopy-cli.exe`, needs no installer, and runs on Windows 11 (WebView2 is built in).
+
+To build a release locally: `cargo build --release -p canopy-app --features canopy-app/custom-protocol`. Without the feature you get a dev build.
 
 ## Build and run
 ```sh

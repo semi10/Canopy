@@ -11,6 +11,12 @@ repository.workspace = true
 name = "Canopy"
 path = "src/main.rs"
 
+[features]
+# Production build: serve the embedded UI through Tauri's custom protocol.
+# The Tauri CLI enables this for `tauri build`; plain cargo needs
+# `--features canopy-app/custom-protocol` (as in CI). Without it you get a dev build.
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build.workspace = true
 

@@ -30,3 +30,26 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 - **`btleplug` from git `master`**: rejected. Not reproducible; only if a needed fix (for example Windows pairing, Host 5.3) is unreleased.
 
 **Consequences**: The frontend is plain static HTML in `Host/ui/` with no npm build for now. Whether to use a JS framework is decided in the Phase 7 brainstorm.
+
+---
+
+## ADR-002: Windows builds on GitHub Actions
+
+**Date**: 2026-12-19
+**Status**: Accepted
+
+**Context**: Development happens on Linux, but `Canopy.exe` and `canopy-cli.exe` run on Windows 11. Tauri cannot be cross-compiled reliably.
+
+**Decision**: The workflow `.github/workflows/host-windows.yml` builds both on a GitHub-hosted `windows-2025` runner. It runs the tests (except the app crate), builds release binaries with `--features canopy-app/custom-protocol`, and uploads them as a run artifact kept for 30 days. Triggers: pull requests and pushes to `main` that touch `Host/`, tags `host-v*`, and manual runs. Third-party actions are pinned to commit SHAs.
+
+**Reasoning**: Nothing to install on the Windows PC. Every exe comes from a known commit, built with the pinned toolchain (Host ADR-001). A PR shows whether the Windows build still works before merging.
+
+**Alternatives considered**:
+- **Build on the Windows PC** (Rust + Visual Studio Build Tools): not chosen. A full toolchain on that machine, and builds not tied to commits. It stays the fallback if Actions is unavailable.
+- **Cross-compile from Linux (`cargo-xwin`)**: rejected. Experimental for Tauri, and it needs Microsoft SDK files under their licence.
+
+**Consequences**:
+- Builds use the private repo's free Actions minutes (2,000 a month on GitHub Free; Windows runners reportedly count double). Builds run only when `Host/` changes, not on every push.
+- GitHub Free accounts without a payment method have sometimes reported "Usage blocked". If that happens: make the repo public or fall back to building on the Windows PC.
+- Plain `cargo build` gives a dev build of the app. Release builds need `--features canopy-app/custom-protocol` (or the Tauri CLI).
+- Tray behaviour still has to be checked by hand on Windows (CLAUDE.md).
