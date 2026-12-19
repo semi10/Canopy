@@ -119,6 +119,28 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 
 ---
 
+## ADR-008: AC state is owned by the Host, not stored on the C6
+
+**Date**: 2026-12-19
+**Status**: Accepted (changes the approved plan, which kept the AC state in the C6's NVS)
+
+**Context**: There is no feedback from the AC, so "the current AC state" is only ever the last state someone sent. It has to live somewhere so the UI can show it and so a change (for example "temperature +1") can be sent as a full frame.
+
+**Decision**: The C6 does not remember the AC state, neither in NVS nor as something clients can read back. Every AC command carries the full desired state (power, mode, temperature, fan). The C6 encodes it into one IR frame, sends it, and keeps nothing. The Host stores the last state it sent, persists it across restarts, and shows it.
+
+**Reasoning** (Semion's call): the AC is controlled only from the Host, so the Host is the natural owner. The C6 stays stateless for the AC: no NVS writes on every AC change and nothing to keep in step between the C6 and the Host.
+
+**Alternatives considered**:
+- **C6 stores the state in NVS** (the original plan): rejected by Semion.
+- **C6 keeps it in RAM only, readable over BLE**: not chosen. It is still state on the C6, and it is lost on reboot anyway.
+
+**Consequences**:
+- The `Status` characteristic carries no AC state. The AC command always carries the full state.
+- Each client knows only what it sent itself. When the Android app arrives, it will not see a change made from the PC (and vice versa), unless that is addressed then.
+- AC schedules on the C6 (future) would need the state on the C6 again; revisit this ADR then.
+
+---
+
 ## ADR Template (copy for new entries)
 
 ```markdown

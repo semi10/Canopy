@@ -82,10 +82,10 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 - Until the clock is synced after a power loss, records carry uptime and an *unsynced* flag. The Host fixes them up using sequence numbers.
 
 ### AC control
-- The C6 keeps the desired AC state (power, mode, temperature, fan) in NVS and sends a full IR frame on every change. Most AC protocols send the whole state each time.
-- There is no feedback from the AC: the Host shows the last state sent.
+- The C6 does **not** store the AC state ([ADR-008](DECISIONS.md)). Every AC command from the Host carries the full desired state (power, mode, temperature, fan); the C6 encodes it into one IR frame, sends it and keeps nothing. Most AC protocols send the whole state in every frame anyway.
+- There is no feedback from the AC. The Host remembers the last state it sent (across restarts) and shows it.
 - Protocol: TBD after Semion captures the remote's frames with a logic analyzer and IR receiver.
-- No AC schedules in version 1. If added later, they run on the C6.
+- No AC schedules in version 1. If added later, they run on the C6, which would then need to store the AC state (revisit ADR-008).
 
 ### Bluetooth LE
 - GATT peripheral. The contract is in [PROTOCOL.md](PROTOCOL.md).
@@ -105,9 +105,10 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 - Windows toast notification on fault only, including a fault found on reconnect.
 - Window: moisture status, fault acknowledge, manual watering start/stop, settings, calibration, AC control panel, and a log viewer with a chart.
 - Sets the C6 clock on every connect.
+- Owns the AC state: stores the last state sent and always sends the full state.
 - A command-line tool (`canopy-cli`) shares the BLE and protocol code. It is used to test the firmware before the UI exists.
 
 ## Future (out of current scope)
 - Android app (possibly Tauri 2 mobile).
-- AC schedules on the C6.
+- AC schedules on the C6 (needs ADR-008 revisited).
 - Multi-point calibration curve.

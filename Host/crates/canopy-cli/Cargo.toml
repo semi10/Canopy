@@ -1,0 +1,15 @@
+[package]
+name = "canopy-cli"
+description = "Command-line tool to test the Canopy firmware over BLE."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+canopy-proto.workspace = true
+canopy-ble.workspace = true
+tokio.workspace = true
+clap.workspace = true
+anyhow.workspace = true

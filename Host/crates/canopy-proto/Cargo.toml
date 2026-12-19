@@ -1,0 +1,10 @@
+[package]
+name = "canopy-proto"
+description = "Canopy BLE protocol layouts (System/PROTOCOL.md). No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

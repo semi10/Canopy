@@ -1,0 +1,5 @@
+# Exact Rust version for the Host (Host ADR-001). rustup installs it automatically.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
