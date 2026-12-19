@@ -20,6 +20,7 @@ cd Host
 cargo build                       # whole workspace
 cargo test                        # unit tests
 cargo run -p canopy-cli -- --help
+cargo run -p canopy-cli -- scan   # find the C6; exit code 1 if none heard (--all lists every device)
 cargo run -p canopy-app           # tray app (Phase 0: an empty window)
 ```
 

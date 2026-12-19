@@ -13,6 +13,7 @@ repository = "https://github.com/semi10/Canopy"
 [workspace.dependencies]
 # internal
 canopy-proto = { path = "crates/canopy-proto" }
+canopy-ble = { path = "crates/canopy-ble" }
 # external
 btleplug = "0.13.6"
 tauri = "2.13.1"

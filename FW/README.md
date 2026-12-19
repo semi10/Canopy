@@ -59,9 +59,10 @@ After a crash: `idf.py -p $CANOPY_PORT coredump-info`.
 |------|----------|
 | `main/` | `app_main`, debug console (`app_console.c`), Phase 0 smoke test (`smoke_led.c`) |
 | `components/leds/` | RGB LED (WS2812 via `espressif/led_strip`); blue LED in task 1.7 |
+| `components/ble/` | NimBLE: advertising as "Canopy" (Phase 0); GATT service in Phase 5 |
 | `partitions.csv` | Flash layout ([ADR-003](DECISIONS.md)) |
 | `sdkconfig.defaults` | Build configuration; `sdkconfig` is generated and not committed ([ADR-002](DECISIONS.md)) |
 | `dependencies.lock` | Exact component versions, committed |
 
-More hardware modules (moisture, pump, button, ir, log, ble) are added as components in later phases.
+More hardware modules (moisture, pump, button, ir, log) are added as components in later phases.
 
