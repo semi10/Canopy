@@ -7,7 +7,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 - [x] 0.2 Install ESP-IDF on Linux (Semion), verify `idf.py --version`: v6.1.1 in `~/esp`; board read back as ESP32-C6FH4 rev v0.2, 4 MB flash
 - [x] 0.3 Create the ESP-IDF project skeleton in `FW/` (target `esp32c6`), component layout, `.gitignore`: builds clean; FW ADR-002
 - [x] 0.4 Build and flash a smoke test: GPIO19 high, WS2812 on GPIO20 cycles colours (Semion flashes and confirms): red, green, blue, white confirmed 2026-12-19
-- [ ] 0.5 Minimal NimBLE advertising as "Canopy"; confirm it is visible from a phone BLE app or `canopy-cli`
+- [x] 0.5 Minimal NimBLE advertising as "Canopy"; confirm it is visible from a phone BLE app or `canopy-cli`: seen by `canopy-cli scan` at -73 dBm
 - [x] 0.6 Enable logging and an interactive debug console over USB serial: `canopy>` REPL confirmed (`version`, `parts`)
 - [x] 0.7 Partition table with a 256 KB log partition, NVS and room for OTA: FW ADR-003, confirmed with `parts`
 
@@ -73,7 +73,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 
 | Phase | Status | Started | Completed |
 |-------|--------|---------|-----------|
-| 0. Setup | In progress | 2026-12-19 | |
+| 0. Setup | Done | 2026-12-19 | 2026-12-19 |
 | 1. Bring-up | Not started | | |
 | 2. Moisture model | Not started | | |
 | 3. Watering logic | Not started | | |
