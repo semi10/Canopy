@@ -5,10 +5,10 @@ name: Host Windows build
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["Host/**", ".github/workflows/host-windows.yml"]
+    paths: ["Host/**", "!Host/**/*.md", ".github/workflows/host-windows.yml"]
   push:
     branches: [main]
-    paths: ["Host/**", ".github/workflows/host-windows.yml"]
+    paths: ["Host/**", "!Host/**/*.md", ".github/workflows/host-windows.yml"]
     tags: ["host-v*"]
 
 permissions:
@@ -44,7 +44,8 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: canopy-windows-${{ github.sha }}
+          # For PRs, name it after the branch head, not GitHub's temporary merge commit.
+          name: canopy-windows-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
             Host/target/release/Canopy.exe
             Host/target/release/canopy-cli.exe

@@ -40,7 +40,7 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 
 **Context**: Development happens on Linux, but `Canopy.exe` and `canopy-cli.exe` run on Windows 11. Tauri cannot be cross-compiled reliably.
 
-**Decision**: The workflow `.github/workflows/host-windows.yml` builds both on a GitHub-hosted `windows-2025` runner. It runs the tests (except the app crate), builds release binaries with `--features canopy-app/custom-protocol`, and uploads them as a run artifact kept for 30 days. Triggers: pull requests and pushes to `main` that touch `Host/`, tags `host-v*`, and manual runs. Third-party actions are pinned to commit SHAs.
+**Decision**: The workflow `.github/workflows/host-windows.yml` builds both on a GitHub-hosted `windows-2025` runner. It runs the tests (except the app crate), builds release binaries with `--features canopy-app/custom-protocol`, and uploads them as a run artifact kept for 30 days. Triggers: pull requests and pushes to `main` that touch `Host/` (Markdown files excluded), tags `host-v*`, and manual runs. Third-party actions are pinned to commit SHAs.
 
 **Reasoning**: Nothing to install on the Windows PC. Every exe comes from a known commit, built with the pinned toolchain (Host ADR-001). A PR shows whether the Windows build still works before merging.
 

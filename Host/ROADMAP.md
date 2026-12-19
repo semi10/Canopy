@@ -6,7 +6,7 @@ Tauri 2 + Rust tray app and `canopy-cli`. System phases are in [System/ROADMAP.m
 - [x] 0.1 Pick and pin Rust, Tauri 2 and `btleplug` versions; record as a Host ADR: Rust 1.100.1, Tauri 2.13.1, btleplug 0.13.6 (Host ADR-001)
 - [x] 0.2 Cargo workspace: `canopy-proto` (layouts), `canopy-ble` (btleplug), `canopy-cli`, Tauri app: builds, tests, clippy and fmt clean on Linux; app window starts
 - [x] 0.3 `canopy-cli scan` finds the C6 advertising as "Canopy" (on Linux first): found, exit 0
-- [ ] 0.4 Decide how Windows builds are produced (build on the Windows PC vs cross-compile) and document it: GitHub Actions (Host ADR-002); done when the first run's `Canopy.exe` opens on Windows
+- [x] 0.4 Decide how Windows builds are produced (build on the Windows PC vs cross-compile) and document it: GitHub Actions (Host ADR-002); CI `Canopy.exe` opens and `canopy-cli.exe scan` finds the C6 on Windows 11
 
 **Done when**: `canopy-cli scan` sees the C6.
 
@@ -33,6 +33,6 @@ Tauri 2 + Rust tray app and `canopy-cli`. System phases are in [System/ROADMAP.m
 
 | Phase | Status | Started | Completed |
 |-------|--------|---------|-----------|
-| 0. Setup | In progress | 2026-12-19 | |
+| 0. Setup | Done | 2026-12-19 | 2026-12-19 |
 | 5. CLI | Not started | | |
 | 7. Tray app | Not started | | |
