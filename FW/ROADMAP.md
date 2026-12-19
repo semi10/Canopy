@@ -3,7 +3,7 @@
 ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md](../System/ROADMAP.md); this file holds the FW tasks.
 
 ## Phase 0: Setup
-- [ ] 0.1 Pick and pin the ESP-IDF version (latest stable release); record it as an FW ADR
+- [x] 0.1 Pick and pin the ESP-IDF version (latest stable release); record it as an FW ADR: **v6.1.1**, FW ADR-001
 - [ ] 0.2 Install ESP-IDF on Linux (Semion), verify `idf.py --version`
 - [ ] 0.3 Create the ESP-IDF project skeleton in `FW/` (target `esp32c6`), component layout, `.gitignore`
 - [ ] 0.4 Build and flash a smoke test: GPIO19 high, WS2812 on GPIO20 cycles colours (Semion flashes and confirms)
@@ -72,7 +72,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 
 | Phase | Status | Started | Completed |
 |-------|--------|---------|-----------|
-| 0. Setup | Not started | | |
+| 0. Setup | In progress | 2026-12-19 | |
 | 1. Bring-up | Not started | | |
 | 2. Moisture model | Not started | | |
 | 3. Watering logic | Not started | | |
