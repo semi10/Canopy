@@ -4,7 +4,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 
 ## Phase 0: Setup
 - [x] 0.1 Pick and pin the ESP-IDF version (latest stable release); record it as an FW ADR: **v6.1.1**, FW ADR-001
-- [ ] 0.2 Install ESP-IDF on Linux (Semion), verify `idf.py --version`
+- [x] 0.2 Install ESP-IDF on Linux (Semion), verify `idf.py --version`: v6.1.1 in `~/esp`; board read back as ESP32-C6FH4 rev v0.2, 4 MB flash
 - [ ] 0.3 Create the ESP-IDF project skeleton in `FW/` (target `esp32c6`), component layout, `.gitignore`
 - [ ] 0.4 Build and flash a smoke test: GPIO19 high, WS2812 on GPIO20 cycles colours (Semion flashes and confirms)
 - [ ] 0.5 Minimal NimBLE advertising as "Canopy"; confirm it is visible from a phone BLE app or `canopy-cli`
