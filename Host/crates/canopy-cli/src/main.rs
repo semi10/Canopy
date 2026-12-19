@@ -4,12 +4,20 @@
 use clap::Parser;
 
 #[derive(Parser)]
-#[command(name = "canopy-cli", version, about = "Test tool for the Canopy C6 over Bluetooth LE")]
+#[command(
+    name = "canopy-cli",
+    version,
+    about = "Test tool for the Canopy C6 over Bluetooth LE"
+)]
 struct Cli {}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let _cli = Cli::parse();
-    println!("canopy-cli {} (device name: {})", env!("CARGO_PKG_VERSION"), canopy_proto::DEVICE_NAME);
+    println!(
+        "canopy-cli {} (device name: {})",
+        env!("CARGO_PKG_VERSION"),
+        canopy_proto::DEVICE_NAME
+    );
     Ok(())
 }

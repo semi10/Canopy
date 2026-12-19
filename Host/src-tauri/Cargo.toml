@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [[bin]]
 name = "Canopy"
@@ -14,6 +15,4 @@ path = "src/main.rs"
 tauri-build.workspace = true
 
 [dependencies]
-canopy-proto.workspace = true
-canopy-ble.workspace = true
 tauri.workspace = true

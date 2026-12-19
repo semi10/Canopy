@@ -342,8 +342,6 @@ dependencies = [
 name = "canopy-app"
 version = "0.1.0"
 dependencies = [
- "canopy-ble",
- "canopy-proto",
  "tauri",
  "tauri-build",
 ]
@@ -353,7 +351,6 @@ name = "canopy-ble"
 version = "0.1.0"
 dependencies = [
  "btleplug",
- "canopy-proto",
  "futures",
  "thiserror 2.0.21",
  "tokio",
@@ -364,7 +361,6 @@ name = "canopy-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "canopy-ble",
  "canopy-proto",
  "clap",
  "tokio",
