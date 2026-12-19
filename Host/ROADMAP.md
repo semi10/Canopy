@@ -22,7 +22,7 @@ Tauri 2 + Rust tray app and `canopy-cli`. System phases are in [System/ROADMAP.m
 - [ ] 7.2 Tray: icon states, tooltip text, menu; closing the window hides it to the tray
 - [ ] 7.3 Background BLE connection with auto-reconnect and time sync on connect
 - [ ] 7.4 Main window: status, fault acknowledge, manual watering toggle, settings, calibration
-- [ ] 7.5 AC control panel (shows last state sent)
+- [ ] 7.5 AC control panel: the Host stores the last state sent (survives restarts), shows it, and always sends the full state (System ADR-008)
 - [ ] 7.6 Log viewer with chart and event list
 - [ ] 7.7 Toast notification on fault; single instance; autostart
 - [ ] 7.8 Portable `Canopy.exe` build; full-day test on the office PC (Semion)

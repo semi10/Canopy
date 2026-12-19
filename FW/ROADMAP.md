@@ -63,7 +63,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 
 ## Phase 6: IR AC control
 - [ ] 6.1 Analyse Semion's captured frames; identify the protocol (check known encoders)
-- [ ] 6.2 Encoder for power, mode, temperature and fan; AC state kept in NVS
+- [ ] 6.2 Encoder for power, mode, temperature and fan; each command carries the full state and nothing is stored on the C6 (System ADR-008)
 - [ ] 6.3 Test against the real AC at 4 m (Semion)
 
 **Done when**: the AC follows every command.

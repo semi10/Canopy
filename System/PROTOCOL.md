@@ -13,12 +13,12 @@
 
 | Characteristic | Access | Purpose |
 |----------------|--------|---------|
-| Status | Read, Notify | Moisture %, fault flag, pump state, AC state, time-synced flag |
+| Status | Read, Notify | Moisture %, fault flag, pump state, time-synced flag (no AC state: the C6 does not keep it, ADR-008) |
 | Settings | Read, Write | Critical %, pump run time, soak delay, waterings per day |
-| Command | Write | Set time, acknowledge fault, manual watering start/stop, calibrate dry/wet, AC set state |
+| Command | Write | Set time, acknowledge fault, manual watering start/stop, calibrate dry/wet, AC send (full state: power, mode, temperature, fan) |
 | Log | Write (request), Notify (records) | Fetch records by sequence-number range, paged |
 
 ## Open questions for Phase 5
 - MTU and paging size for log transfer.
 - Command acknowledgement: write-with-response only, or a separate result notification.
-- AC state layout, which depends on the AC's protocol.
+- AC command layout, which depends on the AC's protocol.
