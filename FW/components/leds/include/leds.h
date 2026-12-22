@@ -1,8 +1,10 @@
 /*
- * leds: NanoC6 status LEDs.
+ * leds: NanoC6 status LEDs (System OVERVIEW, LEDs; FW tasks 1.7, 1.8).
  *
  * RGB: one WS2812 on GPIO20, powered through GPIO19 (must be high).
- * The blue LED on GPIO7 is added in FW task 1.7.
+ * Blue: plain LED on GPIO7.
+ * One low-priority task drives both, so blinking needs no caller. Every
+ * setter is thread-safe and takes effect at once. Both LEDs start off.
  */
 #pragma once
 
@@ -13,11 +15,35 @@
 extern "C" {
 #endif
 
-/** Power the RGB LED and set up its RMT driver. LED starts off. Call once. */
-esp_err_t leds_rgb_init(void);
+/** Default brightness (0-255) for the moisture gradient and the fault blink. */
+#define LEDS_BRIGHTNESS 100
 
-/** Set the RGB LED colour (0-255 per channel). Thread-safe. */
-esp_err_t leds_rgb_set(uint8_t r, uint8_t g, uint8_t b);
+/** Green scale for the gradient, % (see led_color.h). 50 gives a clean yellow at the
+ *  midpoint seen head-on (task 1.8); from the side the LED looks greener. */
+#define LEDS_GREEN_SCALE 50
+
+typedef enum {
+    LEDS_BLUE_OFF,
+    LEDS_BLUE_ON,      /* a device is connected */
+    LEDS_BLUE_BLINK,   /* 2 Hz: pairing window open */
+} leds_blue_mode_t;
+
+/** Set up both LEDs and start the LED task. Call once. */
+esp_err_t leds_init(void);
+
+void leds_blue_set(leds_blue_mode_t mode);
+
+/** RGB LED off. */
+void leds_rgb_off(void);
+
+/** Fixed colour, 0-255 per channel, no brightness scaling (bring-up and debug). */
+void leds_rgb_color(uint8_t r, uint8_t g, uint8_t b);
+
+/** Moisture gradient: green at 100 %, red at or below critical (see led_color.h). */
+void leds_rgb_moisture(uint8_t percent, uint8_t critical);
+
+/** Fault: red blinking at 1 Hz. */
+void leds_rgb_fault(void);
 
 #ifdef __cplusplus
 }

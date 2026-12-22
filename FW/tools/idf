@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# idf.py with ESP-IDF v6.1.1 activated and the C6 port preset, from any shell.
+#   FW/tools/idf build | flash monitor | monitor | coredump-info ...
+# CANOPY_PORT overrides the port (the default is Semion's board, by MAC).
+set -euo pipefail
+. "$HOME/esp/esp-idf-v6.1.1/export.sh" > /dev/null
+: "${CANOPY_PORT:=/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_9C:CC:01:33:C4:88-if00}"
+cd "$(dirname "$0")/.."
+exec idf.py -p "$CANOPY_PORT" "$@"

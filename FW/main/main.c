@@ -1,13 +1,13 @@
 /*
  * Canopy firmware entry point.
- * Phase 0: RGB smoke test, BLE advertising, debug console. Behaviour: System/OVERVIEW.md.
+ * Phase 1: hardware bring-up from the debug console. Behaviour: System/OVERVIEW.md.
  */
 #include "app_console.h"
 #include "canopy_ble.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "leds.h"
 #include "nvs_flash.h"
-#include "smoke_led.h"
 
 static const char *TAG = "canopy";
 
@@ -28,7 +28,7 @@ void app_main(void)
     ESP_LOGI(TAG, "Canopy %s starting", esp_app_get_description()->version);
 
     init_nvs();
-    ESP_ERROR_CHECK(smoke_led_start());
+    ESP_ERROR_CHECK(leds_init());
     ESP_ERROR_CHECK(canopy_ble_start());
 
     /* Log before the REPL starts: its prompt and the terminal probe

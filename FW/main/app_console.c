@@ -1,103 +1,70 @@
 #include "app_console.h"
 
+#include <fcntl.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
-#include "esp_app_desc.h"
-#include "esp_chip_info.h"
-#include "esp_console.h"
+#include "cmd.h"
+#include "driver/usb_serial_jtag.h"
 #include "esp_check.h"
-#include "esp_ota_ops.h"
-#include "esp_partition.h"
-#include "esp_system.h"
-#include "smoke_led.h"
+#include "esp_console.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "linenoise/linenoise.h"
 
 static const char *TAG = "console";
 
-/* ---- system ---- */
+/*
+ * Terminal probe workaround. esp_console_new_repl_stdio() sends ESC[5n and
+ * waits 0.5 s for the terminal's ESC[0n reply. Right after a reset the PC is
+ * still re-opening the USB port, so the reply can arrive late: linenoise then
+ * falls back to dumb mode (no history or line editing), and the stray ESC[0n
+ * is read as the start of the first command ("Unrecognized command").
+ */
+#define USB_HOST_WAIT_MS    2000 /* only paid when no PC is attached */
+#define LATE_REPLY_WAIT_MS   500
 
-static int cmd_version(int argc, char **argv)
+static void wait_for_usb_host(void)
 {
-    const esp_app_desc_t *app = esp_app_get_description();
-    esp_chip_info_t chip;
-    esp_chip_info(&chip);
-    printf("Canopy %s (built %s %s)\n", app->version, app->date, app->time);
-    printf("ESP-IDF %s\n", app->idf_ver);
-    printf("Chip ESP32-C6 rev v%d.%d, %d core(s)\n",
-           chip.revision / 100, chip.revision % 100, chip.cores);
-    return 0;
-}
-
-static int cmd_restart(int argc, char **argv)
-{
-    printf("Restarting...\n");
-    esp_restart();
-}
-
-static int cmd_heap(int argc, char **argv)
-{
-    printf("Free heap: %lu bytes (minimum since boot: %lu)\n",
-           (unsigned long)esp_get_free_heap_size(),
-           (unsigned long)esp_get_minimum_free_heap_size());
-    return 0;
-}
-
-static int cmd_parts(int argc, char **argv)
-{
-    const esp_partition_t *running = esp_ota_get_running_partition();
-    printf("%-10s %-4s %-7s %-10s %-10s\n", "Label", "Type", "Subtype", "Offset", "Size");
-    esp_partition_iterator_t it = esp_partition_find(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, NULL);
-    for (; it != NULL; it = esp_partition_next(it)) {
-        const esp_partition_t *p = esp_partition_get(it);
-        printf("%-10s 0x%02x 0x%02x    0x%06lx   %4lu KB%s\n", p->label, p->type, p->subtype,
-               (unsigned long)p->address, (unsigned long)(p->size / 1024),
-               p == running ? "  <- running" : "");
+    for (int t = 0; t < USB_HOST_WAIT_MS && !usb_serial_jtag_is_connected(); t += 10) {
+        vTaskDelay(pdMS_TO_TICKS(10));
     }
-    esp_partition_iterator_release(it);
-    return 0;
 }
 
-/* ---- LED (Phase 0 smoke test) ---- */
-
-static bool parse_u8(const char *s, uint8_t *out)
+/* Discard input that arrived around the probe. If it holds the terminal's
+ * reply, the terminal does support escape sequences: leave dumb mode. */
+static void absorb_late_probe_reply(void)
 {
-    char *end;
-    long v = strtol(s, &end, 0);
-    if (*s == '\0' || *end != '\0' || v < 0 || v > 255) {
-        return false;
+    int fd = fileno(stdin);
+    int flags = fcntl(fd, F_GETFL);
+    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) {
+        return;
     }
-    *out = (uint8_t)v;
-    return true;
+    char buf[16];
+    size_t len = 0;
+    for (int t = 0; t < LATE_REPLY_WAIT_MS; t += 10) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+        char c;
+        while (read(fd, &c, 1) == 1) {
+            if (len < sizeof(buf) - 1) {
+                buf[len++] = c;
+            }
+        }
+    }
+    fcntl(fd, F_SETFL, flags);
+    buf[len] = '\0';
+
+    if (len > 0) {
+        bool reply = strstr(buf, "\x1b[0n") != NULL;
+        if (reply && linenoiseIsDumbMode()) {
+            linenoiseSetDumbMode(0);
+        }
+        ESP_LOGD(TAG, "Dropped %u byte(s) of early input%s", (unsigned)len,
+                 reply ? ": late terminal reply, line editing on" : "");
+    }
 }
-
-static int cmd_led(int argc, char **argv)
-{
-    if (argc == 2 && strcmp(argv[1], "cycle") == 0) {
-        smoke_led_cycle();
-        return 0;
-    }
-    if (argc == 2 && strcmp(argv[1], "off") == 0) {
-        return smoke_led_set(0, 0, 0) == ESP_OK ? 0 : 1;
-    }
-    uint8_t r, g, b;
-    if (argc == 4 && parse_u8(argv[1], &r) && parse_u8(argv[2], &g) && parse_u8(argv[3], &b)) {
-        return smoke_led_set(r, g, b) == ESP_OK ? 0 : 1;
-    }
-    printf("usage: led <r> <g> <b> | led off | led cycle   (values 0-255)\n");
-    return 1;
-}
-
-/* ---- setup ---- */
-
-static const esp_console_cmd_t k_cmds[] = {
-    { .command = "version", .help = "Show firmware, ESP-IDF and chip versions", .func = cmd_version },
-    { .command = "restart", .help = "Reboot the C6", .func = cmd_restart },
-    { .command = "heap",    .help = "Show free heap", .func = cmd_heap },
-    { .command = "parts",   .help = "List flash partitions", .func = cmd_parts },
-    { .command = "led",     .help = "Set the RGB LED (stops the colour cycle) or resume cycling",
-      .hint = "<r> <g> <b> | off | cycle", .func = cmd_led },
-};
 
 esp_err_t app_console_start(void)
 {
@@ -105,10 +72,13 @@ esp_err_t app_console_start(void)
     esp_console_repl_config_t cfg = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
     cfg.prompt = "canopy>";
 
+    wait_for_usb_host();
     ESP_RETURN_ON_ERROR(esp_console_new_repl_stdio(&cfg, &repl), TAG, "repl");
-    ESP_RETURN_ON_ERROR(esp_console_register_help_command(), TAG, "help");
-    for (size_t i = 0; i < sizeof(k_cmds) / sizeof(k_cmds[0]); i++) {
-        ESP_RETURN_ON_ERROR(esp_console_cmd_register(&k_cmds[i]), TAG, "register %s", k_cmds[i].command);
-    }
+    absorb_late_probe_reply();
+
+    /* esp_console_new_repl_stdio() has already registered "help". */
+    ESP_RETURN_ON_ERROR(cmd_system_register(), TAG, "system commands");
+    ESP_RETURN_ON_ERROR(cmd_diag_register(), TAG, "diag commands");
+    ESP_RETURN_ON_ERROR(cmd_led_register(), TAG, "led commands");
     return esp_console_start_repl(repl);
 }

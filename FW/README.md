@@ -36,6 +36,10 @@ cd FW
 idf.py build
 idf.py -p $CANOPY_PORT flash monitor     # Ctrl+] leaves the monitor
 ```
+**Shortcut:** `FW/tools/idf <args>` runs `idf.py -p <C6 port> <args>` with ESP-IDF activated, from any shell and any folder (for example `FW/tools/idf flash monitor`). `CANOPY_PORT` overrides the port. In VS Code the same commands are tasks (Terminal > Run Task: *FW: build*, *FW: flash and monitor*, *FW: monitor*, *FW: core dump info*, *FW: regenerate sdkconfig*); Ctrl+Shift+B builds.
+
+After `sdkconfig.defaults` changes (for example after a `git pull`), delete the generated `sdkconfig` before building: values already in `sdkconfig` win over the defaults.
+
 `idf.py flash` writes the bootloader, partition table, `otadata` and the app to `ota_0`. It does not touch `nvs` or `log`. To wipe everything (settings, bonds, log): `idf.py -p $CANOPY_PORT erase-flash`.
 
 The board resets into the bootloader through the USB Serial/JTAG port, so no button press is needed. If it ever stops responding, hold the button while plugging in USB to force download mode.
@@ -49,20 +53,29 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `version` | Firmware, ESP-IDF and chip versions |
 | `heap` | Free heap |
 | `parts` | Flash partitions, marking the running app |
-| `led <r> <g> <b>` / `led off` / `led cycle` | Phase 0 smoke test: set the RGB LED, or resume the red-green-blue-white cycle |
+| `tasks` | Tasks with state, priority and the least free stack since boot; `<- low` under 512 bytes |
+| `log_level <tag\|*> <level>` | Change a log level at runtime (none, error, warn, info, debug); resets on reboot. NimBLE is built at warning level, so it can't go lower |
+| `coredump` / `coredump erase` | The stored core dump: size, crashed task, PC, cause, and whether it came from the running build; or erase it |
+| `crash yes` | Crash on purpose to test the core dump |
+| `led blue off\|on\|blink` | Blue LED: off, steady (connected) or 2 Hz blink (pairing window) |
+| `led rgb <r> <g> <b>` / `led rgb off` | RGB LED fixed colour, 0-255 per channel, unscaled |
+| `led moist <pct> [critical]` | RGB moisture gradient: green at 100 %, red at or below critical (default 30) |
+| `led sweep [critical]` | Runs the gradient from 100 % down to 0 % in 5 % steps, 3 s each (about 1 minute; the console waits) |
+| `led fault` | RGB red blinking at 1 Hz |
 | `restart` | Reboot |
 
-After a crash: `idf.py -p $CANOPY_PORT coredump-info`.
+After a crash the C6 stores a core dump and reboots; `coredump` on the console confirms it. To decode it, leave the monitor and run `idf.py -p $CANOPY_PORT coredump-info` with the same build (it needs the matching `build/canopy.elf`).
 
 ## Layout
 | Path | Contents |
 |------|----------|
-| `main/` | `app_main`, debug console (`app_console.c`), Phase 0 smoke test (`smoke_led.c`) |
-| `components/leds/` | RGB LED (WS2812 via `espressif/led_strip`); blue LED in task 1.7 |
+| `main/` | `app_main`, debug console (`app_console.c`, commands in `cmd_<area>.c`, [ADR-005](DECISIONS.md)) |
+| `components/leds/` | RGB LED (WS2812 via `espressif/led_strip`) and blue LED, with blink modes; `led_color.c` is the pure-logic moisture gradient |
 | `components/ble/` | NimBLE: advertising as "Canopy" (Phase 0); GATT service in Phase 5 |
 | `partitions.csv` | Flash layout ([ADR-003](DECISIONS.md)) |
 | `sdkconfig.defaults` | Build configuration; `sdkconfig` is generated and not committed ([ADR-002](DECISIONS.md)) |
 | `dependencies.lock` | Exact component versions, committed |
+| `tools/idf` | `idf.py` wrapper used by the VS Code tasks in `.vscode/tasks.json` |
 
 More hardware modules (moisture, pump, button, ir, log) are added as components in later phases.
 

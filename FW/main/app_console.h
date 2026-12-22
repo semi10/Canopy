@@ -1,6 +1,6 @@
 /*
  * Debug console over USB Serial/JTAG (FW task 0.6).
- * Each later module adds its own commands here (moisture, pump, ...).
+ * Commands live in main/cmd_<area>.c (FW ADR-005).
  */
 #pragma once
 

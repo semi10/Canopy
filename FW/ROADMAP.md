@@ -14,17 +14,18 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 **Done when**: the C6 blinks the RGB LED, advertises over BLE, and logs over USB.
 
 ## Phase 1: Hardware bring-up
-- [ ] 1.1 Moisture: ADC1 channel 1 (GPIO1) with ADC calibration; console command prints averaged raw readings
+- [ ] 1.1 Moisture: ADC1 channel 1 (GPIO1), 12 dB, with ADC calibration; console command prints averaged readings in mV (ADR-006). Semion measured 1786 mV dry air, 1354 mV in water before wiring; the console reading must match a multimeter within about 30 mV
 - [ ] 1.2 Pump: GPIO2 on/off with a hard timeout; console command `pump <seconds>`
 - [ ] 1.3 Power the Watering Unit's 5 V directly from the 2 A supply (red wire not connected to the C6's Grove 5 V; GND shared). Semion measures the pump's current (steady and start-up) and checks the C6 doesn't reset or show ADC noise while pumping. Also run from the supply alone (no PC on USB) and confirm normal behaviour: IDF drops console output when no USB host is attached, so nothing should stall
-- [ ] 1.4 Confirm the pump stays off while the C6 boots or resets (PUMP_EN pull-down)
+- [ ] 1.4 Confirm the pump stays off while the C6 boots or resets. The Watering Unit has a 10 kΩ pull-down on PUMP_EN (measured 2026-12-21), so no extra resistor is needed
 - [ ] 1.5 Measure pump flow (Semion: run 30 s into a measuring cup), then set the pump cap and update ADR-007
-- [ ] 1.6 Button GPIO9: debounced short press, 2 s hold and triple press events
-- [ ] 1.7 Blue LED GPIO7: off / steady / 2 Hz blink modes
-- [ ] 1.8 RGB LED: set colour, green-to-red gradient, 1 Hz red blink
+- [ ] 1.6 Button GPIO9: short press, 2 s hold and triple press from our own pure-logic gesture detector (ADR-004), polled every 10 ms; PC unit tests cover the timing cases
+- [x] 1.7 Blue LED GPIO7: off / steady / 2 Hz blink modes: active high, all three modes confirmed
+- [x] 1.8 RGB LED: set colour, green-to-red gradient, 1 Hz red blink: brightness 100/255, green scaled to 50 % so the midpoint is a clean yellow seen head-on (`led_color.c`)
 - [ ] 1.9 IR LED GPIO3: RMT carrier (38 kHz) test pattern, verified with Semion's IR receiver and logic analyzer
-- [ ] 1.10 Console diagnostics: `tasks` (per-task stack headroom) and `log_level <tag> <level>`; NimBLE log level down to warnings
-- [ ] 1.11 Core dump check: a `crash` console command; confirm `idf.py coredump-info` reads the dump and it fits the 64 KB partition
+- [x] 1.10 Console diagnostics: `tasks` (per-task stack headroom) and `log_level <tag> <level>`; NimBLE log level down to warnings: all tasks have at least 1.2 KB of stack left; also fixed the console's terminal probe after a reset (late reply broke the first command)
+- [x] 1.11 Core dump check: a `crash` console command; confirm `idf.py coredump-info` reads the dump and it fits the 64 KB partition: 4384 bytes (6 %); `coredump` shows task, PC and cause on the device, `coredump-info` decodes it to `cmd_crash`
+- [ ] 1.12 PC unit tests (ADR-005): CMake project in `FW/test/host/` with Unity from the IDF tree, run with `ctest`; first suite is the gesture detector
 
 **Done when**: each peripheral works from a console command; the pump flow is measured.
 
@@ -75,7 +76,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 | Phase | Status | Started | Completed |
 |-------|--------|---------|-----------|
 | 0. Setup | Done | 2026-12-19 | 2026-12-19 |
-| 1. Bring-up | Not started | | |
+| 1. Bring-up | In progress | 2026-12-21 | |
 | 2. Moisture model | Not started | | |
 | 3. Watering logic | Not started | | |
 | 4. Log and time | Not started | | |

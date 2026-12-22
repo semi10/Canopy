@@ -26,6 +26,7 @@ cargo run -p canopy-cli -- --help
 cargo run -p canopy-cli -- scan   # find the C6; exit code 1 if none heard (--all lists every device)
 cargo run -p canopy-app           # tray app (Phase 0: an empty window)
 ```
+In VS Code: Terminal > Run Task: *Host: build*, *Host: test*, *Host: canopy-cli scan* (`.vscode/tasks.json`).
 
 ## Layout
 | Path | Contents |

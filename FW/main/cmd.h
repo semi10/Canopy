@@ -1,0 +1,11 @@
+/*
+ * Console command groups (FW ADR-005): hardware components have no console
+ * code; each area registers its commands from a main/cmd_<area>.c file.
+ */
+#pragma once
+
+#include "esp_err.h"
+
+esp_err_t cmd_system_register(void); /* version, restart, heap, parts */
+esp_err_t cmd_diag_register(void);   /* tasks, log_level, coredump, crash */
+esp_err_t cmd_led_register(void);    /* led: blue and RGB LED modes */
