@@ -105,17 +105,20 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 
 ## ADR-007: Watering safety rules
 
-**Date**: 2026-12-19
+**Date**: 2026-12-19, amended 2026-12-22
 **Status**: Accepted
 
 **Decision**:
-- Automatic watering only when a sample is at or below critical **and** both the critical level and the pump run time are set.
+- Automatic watering has an **On/Off switch**, a Host setting stored in NVS. It is **Off by default**, including after an NVS erase.
+- With the switch On, the C6 waters only when a sample is at or below critical **and** the pump run time has been set from the Host **and** both calibration points (dry and wet) are set. Without calibration there is no valid %, so nothing is compared against critical.
+- The critical level defaults to **55 %** until the Host changes it.
+- The switch, the calibration rule and the 55 % default were added on 2026-12-22 (Semion's call). Originally the critical level also had to be set from the Host, and there was no switch.
 - Check sample after a configurable soak delay (default 15 min). If still at or below critical, raise a fault, which blocks automatic watering.
 - Waterings per day: Host setting, default 1, firmware ceiling 4. This is only a ceiling.
 - Pump run time: 60 s cap to start with, refined after measuring the pump's flow.
 - Manual watering is allowed during a fault.
 
-**Reasoning**: The fault rule covers an empty tank or a sensor pulled out of the soil. The caps keep a bad setting or a sensor failure from flooding the office.
+**Reasoning**: The fault rule covers an empty tank or a sensor pulled out of the soil. The caps keep a bad setting or a sensor failure from flooding the office. The pump run time has no safe default, so it stays the setting that arms automatic watering; a sensible critical default saves a step during setup. The Off-by-default switch means a fresh or erased C6 never waters on its own until someone turns it on deliberately; it does not affect manual watering.
 
 ---
 

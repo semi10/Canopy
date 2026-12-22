@@ -19,8 +19,8 @@
 
 | Characteristic | Access | Purpose |
 |----------------|--------|---------|
-| Status | Read, Notify | Moisture %, fault flag, pump state, time-synced flag (no AC state: the C6 does not keep it, ADR-008) |
-| Settings | Read, Write | Critical %, pump run time, soak delay, waterings per day |
+| Status | Read, Notify | Moisture %, fault flag, pump state, time-synced flag, automatic watering state: off, on, or blocked and why (no run time, not calibrated, fault). No AC state: the C6 does not keep it (ADR-008) |
+| Settings | Read, Write | Automatic watering on/off (default off), critical % (default 55), pump run time, soak delay, waterings per day (ADR-007) |
 | Command | Write | Set time, acknowledge fault, manual watering start/stop, calibrate dry/wet, AC send (full state: power, mode, temperature, fan) |
 | Log | Write (request), Notify (records) | Fetch records by sequence-number range, paged |
 

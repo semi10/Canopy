@@ -4,7 +4,7 @@ Approved plan: 2026-12-19. The original request is in [InitialPlan.md](InitialPl
 
 ## Goals
 
-1. **Plant care:** measure soil moisture every hour, log it, and water the plant automatically when it is at or below a user-set critical level.
+1. **Plant care:** measure soil moisture every hour, log it, and water the plant automatically when it is at or below a critical level (default 55 %, set from the Host).
 2. **AC control:** send IR commands to the office AC (power, mode, temperature, fan) on request from the Host.
 3. **Host:** a Windows 11 tray app that shows status, raises faults, controls watering and the AC, and shows the log.
 
@@ -44,7 +44,9 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 - The C6 converts raw to % itself. **Only % goes over Bluetooth.** Raw readings appear only on the USB debug console.
 
 ### Automatic watering
-- Watering happens only when a sample is **at or below the critical level**, and only if both the critical level and the pump run time have been set from the Host. Otherwise the pump never runs.
+- **Automatic watering On/Off:** Host setting, stored in NVS, **Off by default** ([ADR-007](DECISIONS.md)). While Off, the C6 still samples, logs and shows moisture, but never starts the pump by itself. Manual watering is not affected.
+- With the switch On, watering happens only when a sample is **at or below the critical level**, the pump run time has been set from the Host, and the sensor is calibrated (both dry and wet points set). Otherwise the pump never runs by itself.
+- **Critical level:** Host setting, default 55 %.
 - After the pump stops, the C6 waits the **soak delay** (Host setting, default 15 min) and takes a check sample.
   - Above critical: watering OK.
   - Still at or below critical: **fault**.
@@ -69,6 +71,8 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 | Short press | Acknowledge fault |
 | Hold 2 s | Start manual watering (press again to stop) |
 | Triple press | Open a 1-minute BLE pairing window |
+
+Exact timing and edge cases (debounce, the 400 ms multi-press window, presses beyond three) are in [FW ADR-004](../FW/DECISIONS.md).
 
 ### LEDs
 - **RGB (GPIO20):** colour interpolated from green (100 %) to red (at or below critical). Blinks red at 1 Hz during a fault.
