@@ -19,18 +19,18 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 - [ ] 1.3 Power the Watering Unit's 5 V directly from the 2 A supply (red wire not connected to the C6's Grove 5 V; GND shared). Semion measures the pump's current (steady and start-up) and checks the C6 doesn't reset or show ADC noise while pumping. Also run from the supply alone (no PC on USB) and confirm normal behaviour: IDF drops console output when no USB host is attached, so nothing should stall
 - [ ] 1.4 Confirm the pump stays off while the C6 boots or resets. The Watering Unit has a 10 kΩ pull-down on PUMP_EN (measured 2026-12-21), so no extra resistor is needed
 - [ ] 1.5 Measure pump flow (Semion: run 30 s into a measuring cup), then set the pump cap and update ADR-007
-- [ ] 1.6 Button GPIO9: short press, 2 s hold and triple press from our own pure-logic gesture detector (ADR-004), polled every 10 ms; PC unit tests cover the timing cases
+- [x] 1.6 Button GPIO9: short press, 2 s hold and triple press from our own pure-logic gesture detector (ADR-004), polled every 10 ms; PC unit tests cover the timing cases: all three gestures confirmed on the board, double press ignored
 - [x] 1.7 Blue LED GPIO7: off / steady / 2 Hz blink modes: active high, all three modes confirmed
 - [x] 1.8 RGB LED: set colour, green-to-red gradient, 1 Hz red blink: brightness 100/255, green scaled to 50 % so the midpoint is a clean yellow seen head-on (`led_color.c`)
 - [ ] 1.9 IR LED GPIO3: RMT carrier (38 kHz) test pattern, verified with Semion's IR receiver and logic analyzer
 - [x] 1.10 Console diagnostics: `tasks` (per-task stack headroom) and `log_level <tag> <level>`; NimBLE log level down to warnings: all tasks have at least 1.2 KB of stack left; also fixed the console's terminal probe after a reset (late reply broke the first command)
 - [x] 1.11 Core dump check: a `crash` console command; confirm `idf.py coredump-info` reads the dump and it fits the 64 KB partition: 4384 bytes (6 %); `coredump` shows task, PC and cause on the device, `coredump-info` decodes it to `cmd_crash`
-- [ ] 1.12 PC unit tests (ADR-005): CMake project in `FW/test/host/` with Unity from the IDF tree, run with `ctest`; first suite is the gesture detector
+- [x] 1.12 PC unit tests (ADR-005): CMake project in `FW/test/host/` with Unity from the IDF tree, run with `ctest`; first suite is the gesture detector: `FW/test/host/run`, 16 gesture and 6 LED gradient tests, built with `-Werror` and sanitizers; deliberately broken detector code makes them fail
 
 **Done when**: each peripheral works from a console command; the pump flow is measured.
 
 ## Phase 2: Moisture model and settings
-- [ ] 2.1 Settings in NVS: critical %, pump run time, soak delay, waterings per day, calibration dry/wet. Decide what boot does when NVS needs an erase (format change): today it erases silently, losing settings and bonds
+- [ ] 2.1 Settings in NVS: automatic watering on/off (default off, System ADR-007), critical % (default 55), pump run time (no default: unset means no automatic watering), soak delay, waterings per day, calibration dry/wet. Decide what boot does when NVS needs an erase (format change): today it erases silently, losing settings and bonds
 - [ ] 2.2 Two-point calibration capture (dry/wet) and the raw-to-% conversion
 - [ ] 2.3 RGB gradient driven by the current %
 - [ ] 2.4 Calibrate with the real pot (Semion)
@@ -40,10 +40,11 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 ## Phase 3: Watering logic
 - [ ] 3.1 Brainstorm: state machine states and transitions (hourly sample, water, soak, check, fault, acknowledge, manual, daily limit)
 - [ ] 3.2 Decide: what happens when the daily limit is reached while still at or below critical
-- [ ] 3.3 Implement as a pure-logic module with no hardware calls
-- [ ] 3.4 Host-side unit tests for every transition
-- [ ] 3.5 Wire it to hardware; button gestures (acknowledge, manual water)
-- [ ] 3.6 Real dry-pot test (Semion)
+- [ ] 3.3 Automatic watering runs only with the switch On, the pump run time set and both calibration points set (System ADR-007); each missing condition is reported in Status
+- [ ] 3.4 Implement as a pure-logic module with no hardware calls
+- [ ] 3.5 Host-side unit tests for every transition
+- [ ] 3.6 Wire it to hardware; button gestures (acknowledge, manual water)
+- [ ] 3.7 Real dry-pot test (Semion)
 
 **Done when**: unit tests cover every transition and the real test passes.
 

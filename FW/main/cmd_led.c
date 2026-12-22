@@ -13,7 +13,8 @@
 
 static const char *TAG = "cmd_led";
 
-#define SWEEP_STEP_MS 3000
+#define SWEEP_STEP_MS 300
+#define DEFAULT_CRITICAL 55 /* % : the watering default (System ADR-007) */
 
 static bool parse_u8(const char *s, long max, uint8_t *out)
 {
@@ -31,9 +32,9 @@ static int usage(void)
     printf("usage:\n"
            "  led blue off|on|blink        blink is 2 Hz (pairing window)\n"
            "  led rgb <r> <g> <b> | off    fixed colour, 0-255, unscaled\n"
-           "  led moist <pct> [critical]   gradient colour (critical default 30)\n"
+           "  led moist <pct> [critical]   gradient colour (critical default %d)\n"
            "  led sweep [critical]         gradient from 100 %% down to 0 %%, %d ms a step\n"
-           "  led fault                    red blinking at 1 Hz\n", SWEEP_STEP_MS);
+           "  led fault                    red blinking at 1 Hz\n", DEFAULT_CRITICAL, SWEEP_STEP_MS);
     return 1;
 }
 
@@ -72,7 +73,7 @@ static int cmd_led(int argc, char **argv)
     }
 
     if (strcmp(sub, "moist") == 0 && (argc == 3 || argc == 4)) {
-        uint8_t pct, crit = 30;
+        uint8_t pct, crit = DEFAULT_CRITICAL;
         if (!parse_u8(argv[2], 100, &pct) || (argc == 4 && !parse_u8(argv[3], 100, &crit))) {
             return usage();
         }
@@ -81,7 +82,7 @@ static int cmd_led(int argc, char **argv)
     }
 
     if (strcmp(sub, "sweep") == 0 && (argc == 2 || argc == 3)) {
-        uint8_t crit = 30;
+        uint8_t crit = DEFAULT_CRITICAL;
         if (argc == 3 && !parse_u8(argv[2], 100, &crit)) {
             return usage();
         }

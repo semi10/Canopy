@@ -47,6 +47,14 @@
             "problemMatcher": { "base": "$gcc", "fileLocation": "absolute" }
         },
         {
+            "label": "FW: PC tests",
+            "detail": "Unit tests of the pure-logic modules (FW/test/host).",
+            "type": "process",
+            "command": "${workspaceFolder}/FW/test/host/run",
+            "group": "test",
+            "problemMatcher": { "base": "$gcc", "fileLocation": "absolute" }
+        },
+        {
             "label": "Host: build",
             "type": "shell",
             "command": ". \"$HOME/.cargo/env\" && cargo build --workspace",

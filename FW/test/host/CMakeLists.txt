@@ -1,0 +1,42 @@
+# PC unit tests for the FW's pure-logic modules (FW ADR-005).
+# Built with the PC's own compiler; Unity comes from the pinned ESP-IDF tree.
+#   cmake -S FW/test/host -B FW/test/host/build && cmake --build FW/test/host/build
+#   ctest --test-dir FW/test/host/build --output-on-failure
+# or simply: FW/test/host/run
+cmake_minimum_required(VERSION 3.22)
+project(canopy_host_tests C)
+
+if(DEFINED ENV{IDF_PATH})
+    set(IDF_PATH $ENV{IDF_PATH})
+else()
+    set(IDF_PATH $ENV{HOME}/esp/esp-idf-v6.1.1)
+endif()
+set(UNITY_SRC ${IDF_PATH}/components/unity/unity/src)
+if(NOT EXISTS ${UNITY_SRC}/unity.c)
+    message(FATAL_ERROR "Unity not found in ${UNITY_SRC}: set IDF_PATH to ESP-IDF v6.1.1")
+endif()
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(FW ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+set(SANITIZE -fsanitize=address,undefined -fno-omit-frame-pointer)
+
+add_library(unity STATIC ${UNITY_SRC}/unity.c)
+target_include_directories(unity PUBLIC ${UNITY_SRC})
+
+enable_testing()
+
+# canopy_test(<name> <test source> <module sources...>)
+function(canopy_test name)
+    add_executable(${name} ${ARGN})
+    target_compile_options(${name} PRIVATE -Wall -Wextra -Werror ${SANITIZE})
+    target_link_options(${name} PRIVATE ${SANITIZE})
+    target_link_libraries(${name} PRIVATE unity)
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+canopy_test(test_gesture test_gesture.c ${FW}/components/button/gesture.c)
+target_include_directories(test_gesture PRIVATE ${FW}/components/button/include)
+
+canopy_test(test_led_color test_led_color.c ${FW}/components/leds/led_color.c)
+target_include_directories(test_led_color PRIVATE ${FW}/components/leds/include)

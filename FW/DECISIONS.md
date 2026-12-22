@@ -88,6 +88,21 @@ FW-specific ADRs. System-wide decisions (framework, protocol, log design, safety
 
 **Decision**: A small pure-logic gesture detector of our own. The button module reads GPIO9 every 10 ms and feeds the level and the time into the detector, which returns at most one gesture per call. Polling every 10 ms also debounces the contacts. "Press again to stop" after a 2 s hold is not a separate gesture: it is a short press that the watering logic interprets while the pump runs.
 
+**Rules** (agreed with Semion, 2026-12-22):
+
+| Rule | Behaviour |
+|---|---|
+| Debounce | A new pin level counts after it has held for 30 ms (3 reads 10 ms apart) |
+| Short press | Released before 2 s; reported once 400 ms pass with no new press |
+| Triple press | Three presses, each starting within 400 ms of the previous release; reported at once on the third press |
+| 2 s hold | Reported while still held, at 2 s; nothing more on release |
+| Double press | No action |
+| 4 or more presses | One triple press; further presses are ignored until a 400 ms pause |
+| Short press, then hold | A hold; the earlier short press is dropped |
+| Pin | GPIO9 input with the internal pull-up; pressed reads low |
+
+A short press (fault acknowledge) therefore acts about 0.4 s after release. Times are compared as unsigned differences, so the 32-bit millisecond clock may wrap (every 49.7 days) without effect.
+
 **Reasoning**: About 100 lines, unit-tested on the PC (ADR-005) including the timing edge cases a finger can't hit reliably. It behaves exactly as OVERVIEW.md says, with no extra dependency.
 
 **Alternatives considered**:

@@ -6,6 +6,7 @@ FW/build/
 FW/managed_components/
 FW/sdkconfig.old
 FW/sdkconfig
+FW/test/host/build/
 
 # Rust / Tauri (Host)
 Host/**/target/
