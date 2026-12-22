@@ -29,8 +29,8 @@ The C6 must work fully on its own: the PC is on during work hours only.
 | RGB LED power enable | 19 | Must be driven high before the RGB LED works |
 | Blue LED | 7 | BLE pairing/connection indicator |
 | Button | 9 | Also the boot strap pin: held at power-up it enters download mode |
-| Grove white | 1 | Moisture analog output (ADC1 channel 1) |
-| Grove yellow | 2 | PUMP_EN |
+| Grove white | 1 | Moisture analog output (ADC1 channel 1). Measured 1.79 V in dry air, 1.35 V in water: higher is drier, within 3.3 V |
+| Grove yellow | 2 | PUMP_EN, active high. The Watering Unit has a 10 kΩ pull-down to GND, so the pump stays off while GPIO2 is undriven |
 | Grove 5 V / GND | | 5 V at 600 mA max. Too little for the 5 W pump: the Watering Unit's 5 V is fed directly from the 2 A USB supply (see FW roadmap task 1.3); only GND, analog and PUMP_EN go to the C6 |
 
 There is no battery-backed RTC: the Host sets the clock on every connect.
@@ -40,7 +40,7 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 ### Moisture measurement and calibration
 - The C6 samples the sensor every hour (averaging several ADC reads).
 - Two-point linear calibration: the Host sends **Calibrate dry** and **Calibrate wet** commands, and the C6 stores its own raw reading as 0 % and 100 %.
-- The flash log stores the **raw** reading. Calibration changes are logged as events, so the % for any record can be computed with the calibration that was active then.
+- The flash log stores the **raw** reading: the sensor voltage in calibrated millivolts, before conversion to % ([FW ADR-006](../FW/DECISIONS.md)). Calibration changes are logged as events, so the % for any record can be computed with the calibration that was active then.
 - The C6 converts raw to % itself. **Only % goes over Bluetooth.** Raw readings appear only on the USB debug console.
 
 ### Automatic watering

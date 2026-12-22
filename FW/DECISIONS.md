@@ -77,3 +77,57 @@ FW-specific ADRs. System-wide decisions (framework, protocol, log design, safety
 
 **Consequences**: The app must stay under 1.75 MB. `idf.py build` checks this.
 
+---
+
+## ADR-004: Button gestures: our own detector, not `espressif/button`
+
+**Date**: 2026-12-21
+**Status**: Accepted
+
+**Context**: The button (GPIO9, also the boot strap pin) needs three gestures (System OVERVIEW): short press, 2 s hold and triple press. A short press may only be reported once the triple-press window has passed without further presses.
+
+**Decision**: A small pure-logic gesture detector of our own. The button module reads GPIO9 every 10 ms and feeds the level and the time into the detector, which returns at most one gesture per call. Polling every 10 ms also debounces the contacts. "Press again to stop" after a 2 s hold is not a separate gesture: it is a short press that the watering logic interprets while the pump runs.
+
+**Reasoning**: About 100 lines, unit-tested on the PC (ADR-005) including the timing edge cases a finger can't hit reliably. It behaves exactly as OVERVIEW.md says, with no extra dependency.
+
+**Alternatives considered**:
+- **`espressif/button` component**: rejected. Less of our code, but another dependency whose timing is tuned through settings rather than tested by us, and the "short press only after the triple window" rule would still need logic on top of its events.
+
+---
+
+## ADR-005: Code layering and PC unit tests
+
+**Date**: 2026-12-21
+**Status**: Accepted
+
+**Context**: The watering logic must be unit-tested on the PC (System roadmap, Phase 3), and the button detector (ADR-004) needs tests now.
+
+**Decision**:
+- **Three layers.** Hardware components (`components/<name>/`) own a peripheral and have no console code. Pure-logic modules contain no ESP-IDF or FreeRTOS headers; time and inputs are passed in as arguments. Console commands live in `main/cmd_<name>.c`, one file per area.
+- **PC tests** live in `FW/test/host/`: a plain CMake project built with the PC's gcc. It compiles only the pure-logic sources plus Unity, taken from the installed ESP-IDF tree (`$IDF_PATH/components/unity/unity`), so nothing extra is downloaded. Run with `ctest`. Set up in Phase 1, starting with the button detector.
+
+**Reasoning**: Keeping the logic free of ESP-IDF headers is what makes it testable on the PC at all. Unity is the framework ESP-IDF itself uses, and taking it from the pinned IDF tree keeps its version pinned too (ADR-001). A plain CMake project is simpler than ESP-IDF's `linux` target, which v6.1.1 still lists as a preview target.
+
+**Alternatives considered**:
+- **ESP-IDF `linux` target**: rejected for now. Preview target in v6.1.1, and it builds the whole IDF component graph for a few pure files.
+- **Tests on the device only**: rejected. Timing cases are hard to hit on hardware, and the tests could not run in CI.
+
+**Consequences**: The PC tests can later run on a GitHub Actions Linux runner in seconds.
+
+---
+
+## ADR-006: Moisture readings are calibrated millivolts
+
+**Date**: 2026-12-21
+**Status**: Accepted
+
+**Context**: System ADR-006 stores the "raw" moisture reading in the log and converts it to % on the C6. "Raw" could mean ADC counts or the voltage after ESP-IDF's ADC calibration.
+
+**Decision**: The moisture module reports the sensor voltage in millivolts, using ESP-IDF's ADC calibration (factory correction data in the chip's eFuses). This value is what the log stores (uint16), what the dry/wet calibration points hold, and what the console prints. ADC1 channel 1 at 12 dB attenuation, the widest input range.
+
+**Reasoning**: Millivolts can be checked with a multimeter. If the C6 is ever replaced, the old log and the old dry/wet points still mean the same thing; raw counts differ a little from chip to chip. The record size is the same.
+
+**Alternatives considered**:
+- **ADC counts (0 to 4095)**: rejected. Tied to one chip and harder to compare with a measurement.
+
+**Consequences**: Measured on the U101 (2026-12-21): 1786 mV in dry air, 1354 mV in water, so higher means drier and the two-point conversion must not assume dry < wet. The span of about 430 mV is several hundred ADC steps, plenty for whole percent. 12 dB leaves the most headroom above the 1.79 V dry end; the exact range per attenuation is in the ESP32-C6 datasheet (ADC Characteristics), and task 1.1 checks the readings against a multimeter.

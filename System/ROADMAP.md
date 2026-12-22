@@ -33,7 +33,7 @@ Phases 1 to 4 (FW) and the Host CLI can move in parallel once `PROTOCOL.md` has 
 | Phase | Status | Started | Completed |
 |-------|--------|---------|-----------|
 | 0. Setup | Done | 2026-12-19 | 2026-12-19 |
-| 1. FW bring-up | Not started | | |
+| 1. FW bring-up | In progress | 2026-12-21 | |
 | 2. Moisture model | Not started | | |
 | 3. Watering logic | Not started | | |
 | 4. Flash log and time | Not started | | |

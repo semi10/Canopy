@@ -92,7 +92,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 **Date**: 2026-12-19
 **Status**: Accepted
 
-**Decision**: The append-only flash log stores raw ADC readings plus calibration-change events. The C6 converts raw to % using the calibration active when each record was made, and sends **only %** over BLE. Two-point linear calibration (dry = 0 %, wet = 100 %). Raw values are visible only on the USB debug console.
+**Decision**: The append-only flash log stores raw readings (the sensor voltage before conversion to %; calibrated millivolts per FW ADR-006) plus calibration-change events. The C6 converts raw to % using the calibration active when each record was made, and sends **only %** over BLE. Two-point linear calibration (dry = 0 %, wet = 100 %). Raw values are visible only on the USB debug console.
 
 **Reasoning**: History is never locked to an old scale. Records stay small. All clients (PC, future phone) display % with no calibration logic.
 
