@@ -151,7 +151,8 @@ void leds_rgb_color(uint8_t r, uint8_t g, uint8_t b)
 
 void leds_rgb_moisture(uint8_t percent, uint8_t critical)
 {
-    set_rgb(RGB_COLOR, led_color_moisture(percent, critical, LEDS_BRIGHTNESS, LEDS_GREEN_SCALE));
+    set_rgb(RGB_COLOR, led_color_moisture(percent, critical, LEDS_YELLOW_PERCENT, LEDS_BRIGHTNESS,
+                                          LEDS_GREEN_SCALE));
 }
 
 void leds_rgb_fault(void)

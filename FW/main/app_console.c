@@ -80,5 +80,6 @@ esp_err_t app_console_start(void)
     ESP_RETURN_ON_ERROR(cmd_system_register(), TAG, "system commands");
     ESP_RETURN_ON_ERROR(cmd_diag_register(), TAG, "diag commands");
     ESP_RETURN_ON_ERROR(cmd_led_register(), TAG, "led commands");
+    ESP_RETURN_ON_ERROR(cmd_ir_register(), TAG, "ir commands");
     return esp_console_start_repl(repl);
 }

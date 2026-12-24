@@ -18,6 +18,9 @@ extern "C" {
 /** Default brightness (0-255) for the moisture gradient and the fault blink. */
 #define LEDS_BRIGHTNESS 100
 
+/** Moisture % shown as yellow in the gradient (task 1.8, Semion's choice). */
+#define LEDS_YELLOW_PERCENT 80
+
 /** Green scale for the gradient, % (see led_color.h). 50 gives a clean yellow at the
  *  midpoint seen head-on (task 1.8); from the side the LED looks greener. */
 #define LEDS_GREEN_SCALE 50
@@ -39,7 +42,7 @@ void leds_rgb_off(void);
 /** Fixed colour, 0-255 per channel, no brightness scaling (bring-up and debug). */
 void leds_rgb_color(uint8_t r, uint8_t g, uint8_t b);
 
-/** Moisture gradient: green at 100 %, red at or below critical (see led_color.h). */
+/** Moisture gradient: green at 100 %, yellow at 80 %, red at or below critical (see led_color.h). */
 void leds_rgb_moisture(uint8_t percent, uint8_t critical);
 
 /** Fault: red blinking at 1 Hz. */

@@ -7,6 +7,7 @@
 #include "canopy_ble.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "ir.h"
 #include "leds.h"
 #include "nvs_flash.h"
 
@@ -36,6 +37,7 @@ void app_main(void)
 
     init_nvs();
     ESP_ERROR_CHECK(leds_init());
+    ESP_ERROR_CHECK(ir_init());
     ESP_ERROR_CHECK(button_start(on_gesture));
     ESP_ERROR_CHECK(canopy_ble_start());
 

@@ -59,9 +59,11 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `crash yes` | Crash on purpose to test the core dump |
 | `led blue off\|on\|blink` | Blue LED: off, steady (connected) or 2 Hz blink (pairing window) |
 | `led rgb <r> <g> <b>` / `led rgb off` | RGB LED fixed colour, 0-255 per channel, unscaled |
-| `led moist <pct> [critical]` | RGB moisture gradient: green at 100 %, red at or below critical (default 55) |
+| `led moist <pct> [critical]` | RGB moisture gradient: green at 100 %, yellow at 80 %, red at or below critical (default 55) |
 | `led sweep [critical]` | Runs the gradient (critical default 55) from 100 % down to 0 % in 5 % steps, 0.3 s each |
 | `led fault` | RGB red blinking at 1 Hz |
+| `ir nec <addr> <cmd>` | IR test frame in the NEC format (address and command 0-255, `0x..` accepted), 38 kHz carrier |
+| `ir burst <ms>` | Continuous 38 kHz carrier for 1-1000 ms |
 | `restart` | Reboot |
 
 Button gestures are logged as `I (…) canopy: Button: short press` (or `2 s hold`, `triple press`).
@@ -81,6 +83,7 @@ In VS Code: Terminal > Run Task > *FW: PC tests*.
 | `main/` | `app_main`, debug console (`app_console.c`, commands in `cmd_<area>.c`, [ADR-005](DECISIONS.md)) |
 | `components/button/` | Button on GPIO9: 10 ms polling task; `gesture.c` is the pure-logic gesture detector ([ADR-004](DECISIONS.md)) |
 | `components/leds/` | RGB LED (WS2812 via `espressif/led_strip`) and blue LED, with blink modes; `led_color.c` is the pure-logic moisture gradient |
+| `components/ir/` | IR LED on GPIO3 through RMT with a 38 kHz carrier; `ir_codec.c` is the pure-logic frame building (NEC test frame, timings to RMT symbols) |
 | `components/ble/` | NimBLE: advertising as "Canopy" (Phase 0); GATT service in Phase 5 |
 | `partitions.csv` | Flash layout ([ADR-003](DECISIONS.md)) |
 | `sdkconfig.defaults` | Build configuration; `sdkconfig` is generated and not committed ([ADR-002](DECISIONS.md)) |

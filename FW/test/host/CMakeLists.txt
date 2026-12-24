@@ -40,3 +40,6 @@ target_include_directories(test_gesture PRIVATE ${FW}/components/button/include)
 
 canopy_test(test_led_color test_led_color.c ${FW}/components/leds/led_color.c)
 target_include_directories(test_led_color PRIVATE ${FW}/components/leds/include)
+
+canopy_test(test_ir_codec test_ir_codec.c ${FW}/components/ir/ir_codec.c)
+target_include_directories(test_ir_codec PRIVATE ${FW}/components/ir/include)

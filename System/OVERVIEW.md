@@ -75,7 +75,7 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 Exact timing and edge cases (debounce, the 400 ms multi-press window, presses beyond three) are in [FW ADR-004](../FW/DECISIONS.md).
 
 ### LEDs
-- **RGB (GPIO20):** colour interpolated from green (100 %) to red (at or below critical). Blinks red at 1 Hz during a fault.
+- **RGB (GPIO20):** colour interpolated from green (100 %) through yellow (80 %) to red (at or below critical). Blinks red at 1 Hz during a fault.
 - **Blue (GPIO7):** blinks at 2 Hz during the pairing window, steady on while any device is connected, otherwise off.
 
 ### Log
