@@ -187,4 +187,4 @@ A short press (fault acknowledge) therefore acts about 0.4 s after release. Time
 **Alternatives considered**:
 - **One struct as a blob with a version and CRC**: rejected. Every layout change needs migration code or loses everything, calibration included, and one CRC failure loses all settings. Its one advantage, all values changing together, is not needed: the settings are independent apart from amount and flow rate, which are checked before writing, and the pump module's 75 s cap holds regardless.
 
-**Consequences**: A power cut between two key writes can leave some old values, each still valid on its own.
+**Consequences**: A power cut between two key writes can leave some old values, each still valid on its own, but the pair may break a rule between them (amount ÷ flow rate above 75 s, or the calibration order). The boot check then unsets the amount, or both calibration points, and logs it (Phase 2 review). Writing the keys of a change in an order where every step passes the rules avoids this (task 5.3).

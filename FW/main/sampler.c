@@ -87,8 +87,10 @@ static void take_sample(void)
     if (err == ESP_OK) {
         s.read_ok = true;
         s.mv = r.mv;
-        s.status = moisture_percent(r.mv, settings_value(SETTING_CAL_DRY_MV),
-                                    settings_value(SETTING_CAL_WET_MV), &s.pct);
+        settings_t cfg; /* one copy, so dry and wet come from the same calibration */
+        settings_get(&cfg);
+        s.status = moisture_percent(r.mv, cfg.v[SETTING_CAL_DRY_MV], cfg.v[SETTING_CAL_WET_MV],
+                                    &s.pct);
     } else {
         ESP_LOGW(TAG, "Moisture read failed: %s", esp_err_to_name(err));
     }

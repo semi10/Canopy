@@ -28,8 +28,9 @@ static bool print_reading(void)
         return false;
     }
     uint8_t pct;
-    switch (moisture_percent(r.mv, settings_value(SETTING_CAL_DRY_MV),
-                             settings_value(SETTING_CAL_WET_MV), &pct)) {
+    settings_t cfg; /* one copy, so dry and wet come from the same calibration */
+    settings_get(&cfg);
+    switch (moisture_percent(r.mv, cfg.v[SETTING_CAL_DRY_MV], cfg.v[SETTING_CAL_WET_MV], &pct)) {
     case MOISTURE_PCT_OK:
         printf("%3u %%  ", pct);
         break;

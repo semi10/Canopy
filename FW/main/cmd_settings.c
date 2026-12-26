@@ -52,7 +52,7 @@ static void print_settings(void)
     uint16_t dry = s.v[SETTING_CAL_DRY_MV], wet = s.v[SETTING_CAL_WET_MV];
     printf("Calibration: %s\n", moisture_cal_pair_ok(dry, wet) ? "dry and wet set" : "not calibrated");
     printf("Settings reset flag: %s\n",
-           settings_reset_flag() ? "RAISED (NVS was erased; `settings ack` clears it)" : "clear");
+           settings_reset_flag() ? "RAISED (settings lost or never set; `settings ack` clears it)" : "clear");
 }
 
 static int cmd_settings(int argc, char **argv)

@@ -172,7 +172,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 
 ## ADR-010: Settings, calibration and sampling rules
 
-**Date**: 2026-12-26, amended the same day (calibration in the pot's soil, FW task 2.4)
+**Date**: 2026-12-26, amended the same day (calibration in the pot's soil, FW task 2.4; the settings marker, Phase 2 review)
 **Status**: Accepted (Phase 2 brainstorm, each point Semion's call)
 
 **Context**: Phase 2 stores the settings and the calibration on the C6 and turns readings into %. The Host (Phase 5 and 7) shows and edits them, so both sides need the same ranges, refusal rules and states.
@@ -195,6 +195,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 - **Sampling:** every minute for the RGB LED and the Status %, every hour for the log and the watering decision. No sample while the pump runs; a due one waits until 2 s after it stops.
 - **No valid %** (not calibrated, or a reading outside 100-3100 mV): the RGB LED shows steady dim white, Status says why, and automatic watering is blocked. The fault blink takes priority.
 - **NVS erase at boot** (format change, or NVS full or corrupted): erase and carry on with the defaults, and raise a *settings reset* flag in Status and the log so the Host can prompt to re-send the settings and recalibrate. Bonds are lost too, so clients pair again.
+- **Settings marker** (Phase 2 review, Semion's call): NVS also drops corrupt pages by itself without reporting an error, so the C6 keeps a marker key next to the settings. If it is missing at boot, the settings were lost or never set, and the *settings reset* flag is raised too. A new C6 therefore starts with the flag raised, which is right: its settings must be sent as well.
 
 **Reasoning**: Ranges catch typing mistakes (0 % or 100 % critical, a flow rate a hundred times off). Refusing a change keeps the stored settings meaning what they say, rather than silently watering less. Averaging over 10 s and the spread check catch a sensor that is still settling or being moved. Minute samples cost 0.32 s of ADC time and keep the LED current after a watering, while hourly logging and decisions keep the watering behaviour as planned. White is outside the gradient and is not a blink, so it reads as "waiting for setup" rather than "broken". After an erase, automatic watering is Off, so carrying on is safe, and the device stays reachable from the Host.
 

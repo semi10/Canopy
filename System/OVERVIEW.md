@@ -54,7 +54,7 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 - **Waterings per day:** Host setting, 1-4, default 1. This is only a ceiling; it never causes watering by itself.
 - **Watering amount:** Host setting, 1-500 ml, no default. The C6 converts it to a run time with the **flow rate** (Host setting, 1.0-50.0 ml/s in 0.1 steps, default 10 ml/s as measured on the bench; the Host can calibrate it by running the pump for a fixed time and entering the ml measured).
 - **Limits** ([ADR-007](DECISIONS.md)): at most **500 ml** a run, and the pump module stops any run after **75 s** whatever the settings say. A settings change that breaks either (amount above 500 ml, or amount ÷ flow rate above 75 s) is refused with the reason.
-- **Settings reset:** if NVS has to be erased at boot, the C6 erases it and carries on with the defaults (automatic watering Off, no calibration, no bonds) and raises a *settings reset* flag in Status and the log ([ADR-010](DECISIONS.md)).
+- **Settings reset:** if NVS has to be erased at boot, the C6 erases it and carries on with the defaults (automatic watering Off, no calibration, no bonds) and raises a *settings reset* flag in Status and the log ([ADR-010](DECISIONS.md)). The flag is also raised whenever the settings are found missing (lost, or a new C6).
 
 ### Fault
 - Raised when the check sample after a watering is still at or below critical.
