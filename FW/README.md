@@ -36,9 +36,15 @@ cd FW
 idf.py build
 idf.py -p $CANOPY_PORT flash monitor     # Ctrl+] leaves the monitor
 ```
+**Shortcut:** `FW/tools/idf <args>` runs `idf.py -p <C6 port> <args>` with ESP-IDF activated, from any shell and any folder (for example `FW/tools/idf flash monitor`). `CANOPY_PORT` overrides the port. In VS Code the same commands are tasks (Terminal > Run Task: *FW: build*, *FW: flash and monitor*, *FW: monitor*, *FW: core dump info*, *FW: regenerate sdkconfig*); Ctrl+Shift+B builds.
+
+After `sdkconfig.defaults` changes (for example after a `git pull`), delete the generated `sdkconfig` before building: values already in `sdkconfig` win over the defaults.
+
 `idf.py flash` writes the bootloader, partition table, `otadata` and the app to `ota_0`. It does not touch `nvs` or `log`. To wipe everything (settings, bonds, log): `idf.py -p $CANOPY_PORT erase-flash`.
 
-The board resets into the bootloader through the USB Serial/JTAG port, so no button press is needed. If it ever stops responding, hold the button while plugging in USB to force download mode.
+The board resets into the bootloader through the USB Serial/JTAG port, so no button press is needed. If it ever stops responding, hold the button while powering it up (USB, or the barrel supply in the final wiring) to force download mode.
+
+**The C6 gets 5 V from its red Grove wire or from USB, never both** (System ADR-009): its Grove 5 V is tied to the USB 5 V with no diode. For development, disconnect the C6's red Grove wire and use an ordinary USB cable; the Watering Unit still runs from the barrel supply through the splitter. Plug in USB before switching the barrel supply on, and switch it off before unplugging USB.
 
 ### Debug console
 The monitor shows the log and a `canopy>` prompt. Commands:
@@ -49,20 +55,50 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `version` | Firmware, ESP-IDF and chip versions |
 | `heap` | Free heap |
 | `parts` | Flash partitions, marking the running app |
-| `led <r> <g> <b>` / `led off` / `led cycle` | Phase 0 smoke test: set the RGB LED, or resume the red-green-blue-white cycle |
+| `tasks` | Tasks with state, priority and the least free stack since boot; `<- low` under 512 bytes |
+| `log_level <tag\|*> <level>` | Change a log level at runtime (none, error, warn, info, debug); resets on reboot. NimBLE is built at warning level, so it can't go lower |
+| `coredump` / `coredump erase` | The stored core dump: size, crashed task, PC, cause, and whether it came from the running build; or erase it |
+| `crash yes` | Crash on purpose to test the core dump |
+| `led blue off\|on\|blink` | Blue LED: off, steady (connected) or 2 Hz blink (pairing window) |
+| `led rgb <r> <g> <b>` / `led rgb off` | RGB LED fixed colour, 0-255 per channel, unscaled |
+| `led moist <pct> [critical]` | RGB moisture gradient: green at 100 %, yellow at 80 %, red at or below critical (default 55) |
+| `led sweep [critical]` | Runs the gradient (critical default 55) from 100 % down to 0 % in 5 % steps, 0.3 s each |
+| `led fault` | RGB red blinking at 1 Hz |
+| `ir nec <addr> <cmd>` | IR test frame in the NEC format (address and command 0-255, `0x..` accepted), 38 kHz carrier |
+| `ir burst <ms>` | Continuous 38 kHz carrier for 1-1000 ms |
+| `moisture` | One moisture reading in calibrated mV (higher is drier): trimmed mean of 32 samples over about 320 ms, with their min and max |
+| `moisture watch <s>` | One reading a second for 1-600 s |
+| `pump` | Pump state: off, or on with elapsed and planned ms |
+| `pump <seconds>` | Run the pump for 1-60 s; it stops by itself ([ADR-007](DECISIONS.md)) |
+| `pump stop` | Stop the pump now |
 | `restart` | Reboot |
 
-After a crash: `idf.py -p $CANOPY_PORT coredump-info`.
+Button gestures are logged as `I (…) canopy: Button: short press` (or `2 s hold`, `triple press`).
+
+After a crash the C6 stores a core dump and reboots; `coredump` on the console confirms it. To decode it, leave the monitor and run `idf.py -p $CANOPY_PORT coredump-info` with the same build (it needs the matching `build/canopy.elf`).
+
+## PC unit tests
+The pure-logic modules (button gestures, LED gradient; later the watering logic and the log) are tested on the PC with Unity from the ESP-IDF tree ([ADR-005](DECISIONS.md)). Needs only `cmake`, `ninja` and `gcc`; ESP-IDF does not have to be activated.
+```sh
+FW/test/host/run      # builds with -Werror and sanitizers, runs ctest
+```
+In VS Code: Terminal > Run Task > *FW: PC tests*.
 
 ## Layout
 | Path | Contents |
 |------|----------|
-| `main/` | `app_main`, debug console (`app_console.c`), Phase 0 smoke test (`smoke_led.c`) |
-| `components/leds/` | RGB LED (WS2812 via `espressif/led_strip`); blue LED in task 1.7 |
+| `main/` | `app_main`, debug console (`app_console.c`, commands in `cmd_<area>.c`, [ADR-005](DECISIONS.md)) |
+| `components/button/` | Button on GPIO9: 10 ms polling task; `gesture.c` is the pure-logic gesture detector ([ADR-004](DECISIONS.md)) |
+| `components/leds/` | RGB LED (WS2812 via `espressif/led_strip`) and blue LED, with blink modes; `led_color.c` is the pure-logic moisture gradient |
+| `components/ir/` | IR LED on GPIO3 through RMT with a 38 kHz carrier; `ir_codec.c` is the pure-logic frame building (NEC test frame, timings to RMT symbols) |
+| `components/moisture/` | Moisture sensor on GPIO1 (ADC1 channel 1, 12 dB, eFuse calibration) in mV ([ADR-006](DECISIONS.md)); `mv_filter.c` is the pure-logic trimmed mean |
+| `components/pump/` | Pump on GPIO2 with a hard 60 s cap, a timer stop and a watchdog-watched guard task ([ADR-007](DECISIONS.md)) |
 | `components/ble/` | NimBLE: advertising as "Canopy" (Phase 0); GATT service in Phase 5 |
 | `partitions.csv` | Flash layout ([ADR-003](DECISIONS.md)) |
 | `sdkconfig.defaults` | Build configuration; `sdkconfig` is generated and not committed ([ADR-002](DECISIONS.md)) |
 | `dependencies.lock` | Exact component versions, committed |
+| `test/host/` | PC unit tests ([ADR-005](DECISIONS.md)) |
+| `tools/idf` | `idf.py` wrapper used by the VS Code tasks in `.vscode/tasks.json` |
 
-More hardware modules (moisture, pump, button, ir, log) are added as components in later phases.
+The flash log is added as a component in Phase 4.
 

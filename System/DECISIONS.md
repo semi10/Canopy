@@ -92,7 +92,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 **Date**: 2026-12-19
 **Status**: Accepted
 
-**Decision**: The append-only flash log stores raw ADC readings plus calibration-change events. The C6 converts raw to % using the calibration active when each record was made, and sends **only %** over BLE. Two-point linear calibration (dry = 0 %, wet = 100 %). Raw values are visible only on the USB debug console.
+**Decision**: The append-only flash log stores raw readings (the sensor voltage before conversion to %; calibrated millivolts per FW ADR-006) plus calibration-change events. The C6 converts raw to % using the calibration active when each record was made, and sends **only %** over BLE. Two-point linear calibration (dry = 0 %, wet = 100 %). Raw values are visible only on the USB debug console.
 
 **Reasoning**: History is never locked to an old scale. Records stay small. All clients (PC, future phone) display % with no calibration logic.
 
@@ -105,17 +105,21 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 
 ## ADR-007: Watering safety rules
 
-**Date**: 2026-12-19
+**Date**: 2026-12-19, amended 2026-12-22 and 2026-12-26 (twice)
 **Status**: Accepted
 
 **Decision**:
-- Automatic watering only when a sample is at or below critical **and** both the critical level and the pump run time are set.
+- Automatic watering has an **On/Off switch**, a Host setting stored in NVS. It is **Off by default**, including after an NVS erase.
+- With the switch On, the C6 waters only when a sample is at or below critical **and** the watering amount has been set from the Host **and** both calibration points (dry and wet) are set. Without calibration there is no valid %, so nothing is compared against critical.
+- The critical level defaults to **55 %** until the Host changes it.
+- The switch, the calibration rule and the 55 % default were added on 2026-12-22 (Semion's call). Originally the critical level also had to be set from the Host, and there was no switch.
 - Check sample after a configurable soak delay (default 15 min). If still at or below critical, raise a fault, which blocks automatic watering.
 - Waterings per day: Host setting, default 1, firmware ceiling 4. This is only a ceiling.
-- Pump run time: 60 s cap to start with, refined after measuring the pump's flow.
+- Pump run time: 60 s cap per run. The pump measured 10 ml/s (300 ml in 30 s, 2026-12-26), so a run moves at most 600 ml; the cap stays at 60 s (Semion's call).
+- **Watering amount in ml** (amended 2026-12-26, Semion's call): the user sets how much water a run gives, not how long it lasts. A **flow rate** setting (ml/s, default 10, the bench measurement) converts it to a run time on the C6, so every client and the button work in ml without their own conversion. The flow rate changes with lift height, tubing and tank level, so the Host offers a flow calibration (run the pump for a fixed time, enter the ml measured). The 60 s cap stays in seconds and is enforced by the pump module, so a wrong flow rate can never lengthen a run; the Host shows the largest amount the cap allows (flow rate × 60 s).
 - Manual watering is allowed during a fault.
 
-**Reasoning**: The fault rule covers an empty tank or a sensor pulled out of the soil. The caps keep a bad setting or a sensor failure from flooding the office.
+**Reasoning**: The fault rule covers an empty tank or a sensor pulled out of the soil. The caps keep a bad setting or a sensor failure from flooding the office. The watering amount has no safe default, so it stays the setting that arms automatic watering; a sensible critical default saves a step during setup. The Off-by-default switch means a fresh or erased C6 never waters on its own until someone turns it on deliberately; it does not affect manual watering.
 
 ---
 
@@ -138,6 +142,30 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 - The `Status` characteristic carries no AC state. The AC command always carries the full state.
 - Each client knows only what it sent itself. When the Android app arrives, it will not see a change made from the PC (and vice versa), unless that is addressed then.
 - AC schedules on the C6 (future) would need the state on the C6 again; revisit this ADR then.
+
+---
+
+## ADR-009: Power: one 5 V barrel supply through Grove to the C6 and the Watering Unit
+
+**Date**: 2026-12-26
+**Status**: Accepted (changes the approved plan, which fed the C6 over USB-C and the Watering Unit's 5 V separately)
+
+**Context**: The 5 W pump draws 0.51 A (peak 0.52 A, FW task 1.5), more than the NanoC6's Grove 5 V should pass from USB. The NanoC6 schematic (v0.0.1) shows the USB-C VBUS passing a 6 V/1 A PTC fuse (F1) to the board's 5 V rail; the Grove 5 V pin, the 3.3 V LDO (BL8075) and a 5 V TVS (D6) sit directly on that rail. There is no diode between USB VBUS and Grove 5 V.
+
+**Decision** (Semion's call): A 5 V 3 A barrel supply with a soldered Grove lead feeds a Grove Y-splitter. The splitter powers the C6 through its Grove 5 V and the Watering Unit directly; the signal wires (moisture, PUMP_EN) and GND are shared through the splitter. For development the C6's red Grove wire is disconnected and the C6 runs from the PC over an ordinary USB cable; the Watering Unit still runs from the barrel supply through the splitter, with GND and the signals shared. The rule: **the C6 gets 5 V from its red Grove wire or from USB, never both.**
+
+**Reasoning**: One supply and one connector, and the pump's current goes from the splitter straight to the Watering Unit without passing through the C6 board or its fuse. Grove 5 V feeds the same rail as USB, so the C6 runs normally from it.
+
+**Alternatives considered**:
+- **USB supply to the C6 plus the TypeC2Grove unit (U151) for the Watering Unit**: works (its input port passes signals and GND but not 5 V), but needs a two-port supply or a USB Y-cable.
+- **C6 over USB, pump through the C6's Grove 5 V**: rejected, too much current through the C6's 1 A PTC and USB connector.
+
+**Consequences**:
+- **Never connect USB to the C6 while its red Grove wire is connected.** The barrel supply would be tied to the PC's USB 5 V through F1, and with the supply off the PC would power the pump through the C6. A data-only cable, a taped VBUS contact or a USB isolator also avoid this, but lifting the red wire is the simplest (Semion's call).
+- In the development setup, plug in USB before switching the barrel supply on and switch it off before unplugging USB, so the sensor's output never feeds an unpowered C6.
+- The supply must be a regulated 5 V: the LDO and the TVS on the 5 V rail are not rated for 9 or 12 V.
+- The pump's return current still flows in the Watering Unit's GND wire, so its ground sits slightly above the C6's while pumping and the moisture reading shifts (+18 mV measured on the bench). Moisture is never sampled while the pump runs (Phase 3).
+- To force download mode, hold the button while powering up, whichever supply is used.
 
 ---
 

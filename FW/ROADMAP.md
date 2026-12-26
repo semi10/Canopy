@@ -14,35 +14,38 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 **Done when**: the C6 blinks the RGB LED, advertises over BLE, and logs over USB.
 
 ## Phase 1: Hardware bring-up
-- [ ] 1.1 Moisture: ADC1 channel 1 (GPIO1) with ADC calibration; console command prints averaged raw readings
-- [ ] 1.2 Pump: GPIO2 on/off with a hard timeout; console command `pump <seconds>`
-- [ ] 1.3 Power the Watering Unit's 5 V directly from the 2 A supply (red wire not connected to the C6's Grove 5 V; GND shared). Semion measures the pump's current (steady and start-up) and checks the C6 doesn't reset or show ADC noise while pumping. Also run from the supply alone (no PC on USB) and confirm normal behaviour: IDF drops console output when no USB host is attached, so nothing should stall
-- [ ] 1.4 Confirm the pump stays off while the C6 boots or resets (PUMP_EN pull-down)
-- [ ] 1.5 Measure pump flow (Semion: run 30 s into a measuring cup), then set the pump cap and update ADR-007
-- [ ] 1.6 Button GPIO9: debounced short press, 2 s hold and triple press events
-- [ ] 1.7 Blue LED GPIO7: off / steady / 2 Hz blink modes
-- [ ] 1.8 RGB LED: set colour, green-to-red gradient, 1 Hz red blink
-- [ ] 1.9 IR LED GPIO3: RMT carrier (38 kHz) test pattern, verified with Semion's IR receiver and logic analyzer
-- [ ] 1.10 Console diagnostics: `tasks` (per-task stack headroom) and `log_level <tag> <level>`; NimBLE log level down to warnings
-- [ ] 1.11 Core dump check: a `crash` console command; confirm `idf.py coredump-info` reads the dump and it fits the 64 KB partition
+- [x] 1.1 Moisture: ADC1 channel 1 (GPIO1), 12 dB, with ADC calibration; console command prints averaged readings in mV (ADR-006). Semion measured 1786 mV dry air, 1354 mV in water before wiring; the console reading must match a multimeter within about 30 mV. Done 2026-12-26 (`moisture`, against the bench multimeter on the sensor output): dry air 1773 vs 1783 mV, water 1334-1338 vs 1344-1353 mV, damp soil 1568 vs 1577 mV. The C6 reads a steady 10 mV low, which the two-point calibration cancels; averaged readings hold within ±1 mV, single samples spread by up to about 100 mV, so the trimmed mean (32 samples, 4 dropped each end) is needed
+- [x] 1.2 Pump: GPIO2 on/off with a hard timeout; console command `pump <seconds>`. Done 2026-12-26 with the safety layers of ADR-007: on the analyzer `pump 5` held PUMP_EN high for 5.0016 s, `pump stop` cut a 10 s run at 3.52 s, a second start while running and `pump 0` / `pump 61` were refused; PUMP_EN reads 3.307 V while on. The guard task's backstop stop has not been triggered on purpose (it needs a deliberately broken timer)
+- [x] 1.3 Final power wiring (System ADR-009): the 5 V 3 A barrel supply feeds a Grove Y-splitter through a soldered Grove lead; the splitter powers the C6 (Grove 5 V) and the Watering Unit. Check: the supply reads 5 V at the splitter with the pump on, the C6 doesn't reset while pumping, and the moisture shift while pumping is measured (expected to stay; Phase 3 never samples during a run). Measured in the development setup (the C6's red Grove wire disconnected, the C6 on USB). Then reconnect the red wire, unplug USB, run from the barrel supply alone and confirm normal behaviour: IDF drops console output when no USB host is attached, so nothing should stall. Done 2026-12-26 with the bench supply (5.0 V) standing in for the barrel supply, feeding the splitter through the soldered Grove lead: in water the pump drew 0.521 A (0.527 A peak, about 1 s ramp) with the supply holding 4.99 V, and the C6 did not reset; moisture read +14 to +19 mV high while pumping (1776 → 1790-1794 mV in dry air) and recovered as soon as the pump stopped, the same shift as before the splitter, because the pump current still returns through the Watering Unit's GND wire. From the supply alone (red wire connected, no USB) the C6 drew a steady 50-51 mA for 20 s with no dips and advertised as "Canopy" at -58 to -65 dBm
+- [x] 1.4 Confirm the pump stays off while the C6 boots or resets. The Watering Unit has a 10 kΩ pull-down on PUMP_EN (measured 2026-12-21), so no extra resistor is needed. Done 2026-12-26: no PUMP_EN edge at 0.5 us resolution across a USB reset, `restart` and three esptool resets through the ROM bootloader; undriven PUMP_EN measured 0 V on 2026-12-21
+- [x] 1.5 Measure pump flow (Semion: run 30 s into a measuring cup), then set the pump cap and update ADR-007. Measured 2026-12-26: 300 ml in 30 s, so 10 ml/s (600 ml/min), drawing 0.51 A at 5 V; the cap stays at 60 s (at most 600 ml a run), the amount is set in ml and converted with a flow rate setting (System ADR-007, amended)
+- [x] 1.6 Button GPIO9: short press, 2 s hold and triple press from our own pure-logic gesture detector (ADR-004), polled every 10 ms; PC unit tests cover the timing cases: all three gestures confirmed on the board, double press ignored
+- [x] 1.7 Blue LED GPIO7: off / steady / 2 Hz blink modes: active high, all three modes confirmed
+- [x] 1.8 RGB LED: set colour, green-to-red gradient, 1 Hz red blink: brightness 100/255, green scaled to 50 % so yellow looks clean seen head-on; yellow fixed at 80 % (`led_color.c`)
+- [x] 1.9 IR LED GPIO3: RMT carrier (38 kHz) test pattern, verified with Semion's IR receiver (VS1838B, 38 kHz, output low while it sees the carrier) and logic analyzer. Done 2026-12-24: `ir nec 0x10 0x5A` decoded as 0x10 0xEF 0x5A 0xA5, header 9048/4478 us, bit timings within 40 us of NEC, frame 68059 us (68030 sent); the IR LED is on while GPIO3 is high. `ir burst 100` read as 100.0 ms; on `ir burst 1000` the receiver held low for 744 ms, then broke up (its gain control), which a frame of short marks does not reach. The receiver also gives occasional 50-110 us noise pulses for the Phase 6 decoder to ignore
+- [x] 1.10 Console diagnostics: `tasks` (per-task stack headroom) and `log_level <tag> <level>`; NimBLE log level down to warnings: all tasks have at least 1.2 KB of stack left; also fixed the console's terminal probe after a reset (late reply broke the first command)
+- [x] 1.11 Core dump check: a `crash` console command; confirm `idf.py coredump-info` reads the dump and it fits the 64 KB partition: 4384 bytes (6 %); `coredump` shows task, PC and cause on the device, `coredump-info` decodes it to `cmd_crash`
+- [x] 1.12 PC unit tests (ADR-005): CMake project in `FW/test/host/` with Unity from the IDF tree, run with `ctest`; first suite is the gesture detector: `FW/test/host/run`, 16 gesture and 6 LED gradient tests, built with `-Werror` and sanitizers; deliberately broken detector code makes them fail
 
 **Done when**: each peripheral works from a console command; the pump flow is measured.
 
 ## Phase 2: Moisture model and settings
-- [ ] 2.1 Settings in NVS: critical %, pump run time, soak delay, waterings per day, calibration dry/wet. Decide what boot does when NVS needs an erase (format change): today it erases silently, losing settings and bonds
-- [ ] 2.2 Two-point calibration capture (dry/wet) and the raw-to-% conversion
+- [ ] 2.1 Settings in NVS: automatic watering on/off (default off, System ADR-007), critical % (default 55), watering amount in ml (no default: unset means no automatic watering), flow rate in ml/s (default 10), soak delay, waterings per day, calibration dry/wet. Decide what boot does when NVS needs an erase (format change): today it erases silently, losing settings and bonds
+- [ ] 2.2 Two-point calibration capture (dry/wet) and the raw-to-% conversion; the ml-to-run-time conversion (amount ÷ flow rate, never above the 60 s cap), with PC unit tests. The pump takes milliseconds (`pump_run_ms()`, cap 60 000 ms kept in the pump module) so amounts are not rounded to 10 ml steps; the cap constant moves to a header with no ESP-IDF includes so the pure conversion and its tests can use it (Phase 1 review)
 - [ ] 2.3 RGB gradient driven by the current %
 - [ ] 2.4 Calibrate with the real pot (Semion)
+- [ ] 2.5 FW CI: a GitHub Actions Linux job that runs the PC tests (`FW/test/host`) and builds the firmware in the `espressif/idf:v6.1.1` image on every PR (Phase 1 review)
 
 **Done when**: settings survive a reboot and the RGB LED follows the soil.
 
 ## Phase 3: Watering logic
-- [ ] 3.1 Brainstorm: state machine states and transitions (hourly sample, water, soak, check, fault, acknowledge, manual, daily limit)
+- [ ] 3.1 Brainstorm: state machine states and transitions (hourly sample, water, soak, check, fault, acknowledge, manual, daily limit). From the Phase 1 review: one app task with an event queue receives every input (button, BLE, timers, console) and is the only caller of the pump, LEDs and log (record as an FW ADR); the pump reports the end of a run with its reason (time up, stopped, guard) through an on-stop callback; a sample due while the pump runs waits until it stops plus 2 s (the reading shifts up to +19 mV while pumping, task 1.3)
 - [ ] 3.2 Decide: what happens when the daily limit is reached while still at or below critical
-- [ ] 3.3 Implement as a pure-logic module with no hardware calls
-- [ ] 3.4 Host-side unit tests for every transition
-- [ ] 3.5 Wire it to hardware; button gestures (acknowledge, manual water)
-- [ ] 3.6 Real dry-pot test (Semion)
+- [ ] 3.3 Automatic watering runs only with the switch On, the watering amount set and both calibration points set (System ADR-007); each missing condition is reported in Status
+- [ ] 3.4 Implement as a pure-logic module with no hardware calls
+- [ ] 3.5 Host-side unit tests for every transition
+- [ ] 3.6 Wire it to hardware; button gestures (acknowledge, manual water). A console `water` command goes through the app task like the button and BLE; `pump` stays a raw debug command that bypasses the logic (no log record, no daily count) and the README says so. A debug command cancels the stop timer mid-run, and the analyzer confirms the guard stops the pump about 1 s late (Phase 1 review)
+- [ ] 3.7 Real dry-pot test (Semion)
 
 **Done when**: unit tests cover every transition and the real test passes.
 
@@ -75,7 +78,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 | Phase | Status | Started | Completed |
 |-------|--------|---------|-----------|
 | 0. Setup | Done | 2026-12-19 | 2026-12-19 |
-| 1. Bring-up | Not started | | |
+| 1. Bring-up | Done (review done, PR open) | 2026-12-21 | 2026-12-26 |
 | 2. Moisture model | Not started | | |
 | 3. Watering logic | Not started | | |
 | 4. Log and time | Not started | | |

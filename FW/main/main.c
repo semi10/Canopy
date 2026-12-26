@@ -1,15 +1,25 @@
 /*
  * Canopy firmware entry point.
- * Phase 0: RGB smoke test, BLE advertising, debug console. Behaviour: System/OVERVIEW.md.
+ * Phase 1: hardware bring-up from the debug console. Behaviour: System/OVERVIEW.md.
  */
 #include "app_console.h"
+#include "button.h"
 #include "canopy_ble.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "ir.h"
+#include "moisture.h"
+#include "leds.h"
 #include "nvs_flash.h"
-#include "smoke_led.h"
+#include "pump.h"
 
 static const char *TAG = "canopy";
+
+/* Bring-up (task 1.6): log each gesture. The watering logic takes over in Phase 3. */
+static void on_gesture(gesture_t g)
+{
+    ESP_LOGI(TAG, "Button: %s", gesture_name(g));
+}
 
 static void init_nvs(void)
 {
@@ -25,10 +35,15 @@ static void init_nvs(void)
 
 void app_main(void)
 {
+    /* First: drive PUMP_EN low before anything else (FW ADR-007). */
+    ESP_ERROR_CHECK(pump_init());
     ESP_LOGI(TAG, "Canopy %s starting", esp_app_get_description()->version);
 
     init_nvs();
-    ESP_ERROR_CHECK(smoke_led_start());
+    ESP_ERROR_CHECK(leds_init());
+    ESP_ERROR_CHECK(ir_init());
+    ESP_ERROR_CHECK(moisture_init());
+    ESP_ERROR_CHECK(button_start(on_gesture));
     ESP_ERROR_CHECK(canopy_ble_start());
 
     /* Log before the REPL starts: its prompt and the terminal probe

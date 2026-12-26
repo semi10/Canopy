@@ -6,6 +6,7 @@ FW/build/
 FW/managed_components/
 FW/sdkconfig.old
 FW/sdkconfig
+FW/test/host/build/
 
 # Rust / Tauri (Host)
 Host/**/target/
@@ -16,6 +17,7 @@ Host/src-tauri/gen/
 # Editors / OS
 .vscode/*
 !.vscode/extensions.json
+!.vscode/tasks.json
 .idea/
 .DS_Store
 Thumbs.db

@@ -4,7 +4,7 @@ Approved plan: 2026-12-19. The original request is in [InitialPlan.md](InitialPl
 
 ## Goals
 
-1. **Plant care:** measure soil moisture every hour, log it, and water the plant automatically when it is at or below a user-set critical level.
+1. **Plant care:** measure soil moisture every hour, log it, and water the plant automatically when it is at or below a critical level (default 55 %, set from the Host).
 2. **AC control:** send IR commands to the office AC (power, mode, temperature, fan) on request from the Host.
 3. **Host:** a Windows 11 tray app that shows status, raises faults, controls watering and the AC, and shows the log.
 
@@ -15,7 +15,7 @@ The C6 must work fully on its own: the PC is on during work hours only.
 | Item | Detail |
 |------|--------|
 | MCU board | M5Stack NanoC6: ESP32-C6FH4 (RISC-V, 160 MHz, 4 MB flash), BLE 5.3 only (no Bluetooth Classic) |
-| Power | 5 V 2 A USB supply, always on, no sleep modes. Feeds the C6 and, directly, the Watering Unit's pump |
+| Power | 5 V 3 A barrel supply, always on, no sleep modes. A Grove lead soldered to it feeds a Grove Y-splitter that powers both the C6 (through its Grove 5 V) and the Watering Unit ([ADR-009](DECISIONS.md)). For development the C6's red Grove wire is disconnected and the C6 runs from USB: the C6 gets 5 V from one or the other, never both |
 | Watering unit | M5Stack Watering Unit (U101): capacitive moisture sensor + 5 W pump |
 | AC | Brand and model TBD. The C6 sits about 4 m from the AC, aimed straight at its IR receiver (about 0°) |
 | PC | Windows 11, built-in Bluetooth LE |
@@ -29,9 +29,9 @@ The C6 must work fully on its own: the PC is on during work hours only.
 | RGB LED power enable | 19 | Must be driven high before the RGB LED works |
 | Blue LED | 7 | BLE pairing/connection indicator |
 | Button | 9 | Also the boot strap pin: held at power-up it enters download mode |
-| Grove white | 1 | Moisture analog output (ADC1 channel 1) |
-| Grove yellow | 2 | PUMP_EN |
-| Grove 5 V / GND | | 5 V at 600 mA max. Too little for the 5 W pump: the Watering Unit's 5 V is fed directly from the 2 A USB supply (see FW roadmap task 1.3); only GND, analog and PUMP_EN go to the C6 |
+| Grove white | 1 | Moisture analog output (ADC1 channel 1). Measured 1.79 V in dry air, 1.35 V in water: higher is drier, within 3.3 V |
+| Grove yellow | 2 | PUMP_EN, active high. The Watering Unit has a 10 kΩ pull-down to GND, so the pump stays off while GPIO2 is undriven |
+| Grove 5 V / GND | | Grove 5 V is wired straight to the board's 5 V rail (USB VBUS after a 1 A PTC fuse, no diode), so 5 V fed in through Grove powers the C6. In the final wiring the barrel supply feeds this pin through the splitter, and the pump's current goes from the splitter to the Watering Unit without passing through the C6 board ([ADR-009](DECISIONS.md)) |
 
 There is no battery-backed RTC: the Host sets the clock on every connect.
 
@@ -40,16 +40,19 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 ### Moisture measurement and calibration
 - The C6 samples the sensor every hour (averaging several ADC reads).
 - Two-point linear calibration: the Host sends **Calibrate dry** and **Calibrate wet** commands, and the C6 stores its own raw reading as 0 % and 100 %.
-- The flash log stores the **raw** reading. Calibration changes are logged as events, so the % for any record can be computed with the calibration that was active then.
+- The flash log stores the **raw** reading: the sensor voltage in calibrated millivolts, before conversion to % ([FW ADR-006](../FW/DECISIONS.md)). Calibration changes are logged as events, so the % for any record can be computed with the calibration that was active then.
 - The C6 converts raw to % itself. **Only % goes over Bluetooth.** Raw readings appear only on the USB debug console.
 
 ### Automatic watering
-- Watering happens only when a sample is **at or below the critical level**, and only if both the critical level and the pump run time have been set from the Host. Otherwise the pump never runs.
+- **Automatic watering On/Off:** Host setting, stored in NVS, **Off by default** ([ADR-007](DECISIONS.md)). While Off, the C6 still samples, logs and shows moisture, but never starts the pump by itself. Manual watering is not affected.
+- With the switch On, watering happens only when a sample is **at or below the critical level**, the watering amount has been set from the Host, and the sensor is calibrated (both dry and wet points set). Otherwise the pump never runs by itself.
+- **Critical level:** Host setting, default 55 %.
 - After the pump stops, the C6 waits the **soak delay** (Host setting, default 15 min) and takes a check sample.
   - Above critical: watering OK.
   - Still at or below critical: **fault**.
 - **Waterings per day:** Host setting, default 1, firmware ceiling 4. This is only a ceiling; it never causes watering by itself.
-- **Pump run time cap:** 60 s to start with. Semion measures the pump's flow during bring-up, and the cap is then fixed from that.
+- **Watering amount:** Host setting in ml, no default. The C6 converts it to a run time with the **flow rate** (Host setting, default 10 ml/s as measured on the bench; the Host can calibrate it by running the pump for a fixed time and entering the ml measured).
+- **Pump run time cap:** 60 s per run, whatever the amount and flow rate: at 10 ml/s, at most 600 ml a run.
 
 ### Fault
 - Raised when the check sample after a watering is still at or below critical.
@@ -59,9 +62,9 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 - Manual watering is still allowed during a fault. The fault stays raised.
 
 ### Manual watering
-- From the Host: a start command runs the pump for the set run time; a second command stops it early.
+- From the Host: a start command gives the set watering amount; a second command stops it early.
 - From the button: a 2 s hold starts manual watering, and another press stops it.
-- Needs the pump run time to be set; otherwise nothing happens.
+- Needs the watering amount to be set; otherwise nothing happens.
 
 ### Button
 | Gesture | Action |
@@ -70,8 +73,10 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 | Hold 2 s | Start manual watering (press again to stop) |
 | Triple press | Open a 1-minute BLE pairing window |
 
+Exact timing and edge cases (debounce, the 400 ms multi-press window, presses beyond three) are in [FW ADR-004](../FW/DECISIONS.md).
+
 ### LEDs
-- **RGB (GPIO20):** colour interpolated from green (100 %) to red (at or below critical). Blinks red at 1 Hz during a fault.
+- **RGB (GPIO20):** colour interpolated from green (100 %) through yellow (80 %) to red (at or below critical). Blinks red at 1 Hz during a fault.
 - **Blue (GPIO7):** blinks at 2 Hz during the pairing window, steady on while any device is connected, otherwise off.
 
 ### Log
