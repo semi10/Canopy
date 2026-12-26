@@ -10,3 +10,4 @@ esp_err_t cmd_system_register(void); /* version, restart, heap, parts */
 esp_err_t cmd_diag_register(void);   /* tasks, log_level, coredump, crash */
 esp_err_t cmd_led_register(void);    /* led: blue and RGB LED modes */
 esp_err_t cmd_ir_register(void);     /* ir: IR test frames */
+esp_err_t cmd_moisture_register(void); /* moisture: sensor reading in mV */

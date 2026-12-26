@@ -43,3 +43,6 @@ target_include_directories(test_led_color PRIVATE ${FW}/components/leds/include)
 
 canopy_test(test_ir_codec test_ir_codec.c ${FW}/components/ir/ir_codec.c)
 target_include_directories(test_ir_codec PRIVATE ${FW}/components/ir/include)
+
+canopy_test(test_mv_filter test_mv_filter.c ${FW}/components/moisture/mv_filter.c)
+target_include_directories(test_mv_filter PRIVATE ${FW}/components/moisture/include)

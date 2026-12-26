@@ -14,7 +14,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 **Done when**: the C6 blinks the RGB LED, advertises over BLE, and logs over USB.
 
 ## Phase 1: Hardware bring-up
-- [ ] 1.1 Moisture: ADC1 channel 1 (GPIO1), 12 dB, with ADC calibration; console command prints averaged readings in mV (ADR-006). Semion measured 1786 mV dry air, 1354 mV in water before wiring; the console reading must match a multimeter within about 30 mV
+- [x] 1.1 Moisture: ADC1 channel 1 (GPIO1), 12 dB, with ADC calibration; console command prints averaged readings in mV (ADR-006). Semion measured 1786 mV dry air, 1354 mV in water before wiring; the console reading must match a multimeter within about 30 mV. Done 2026-12-26 (`moisture`, against the bench multimeter on the sensor output): dry air 1773 vs 1783 mV, water 1334-1338 vs 1344-1353 mV, damp soil 1568 vs 1577 mV. The C6 reads a steady 10 mV low, which the two-point calibration cancels; averaged readings hold within ±1 mV, single samples spread by up to about 100 mV, so the trimmed mean (32 samples, 4 dropped each end) is needed
 - [ ] 1.2 Pump: GPIO2 on/off with a hard timeout; console command `pump <seconds>`
 - [ ] 1.3 Power the Watering Unit's 5 V directly from the 2 A supply (red wire not connected to the C6's Grove 5 V; GND shared). Semion measures the pump's current (steady and start-up) and checks the C6 doesn't reset or show ADC noise while pumping. Also run from the supply alone (no PC on USB) and confirm normal behaviour: IDF drops console output when no USB host is attached, so nothing should stall
 - [ ] 1.4 Confirm the pump stays off while the C6 boots or resets. The Watering Unit has a 10 kΩ pull-down on PUMP_EN (measured 2026-12-21), so no extra resistor is needed
