@@ -159,7 +159,7 @@ A short press (fault acknowledge) therefore acts about 0.4 s after release. Time
 **Decision**: Five independent layers, each enough on its own to stop the pump:
 1. **Hardware:** the Watering Unit's 10 kΩ pull-down holds PUMP_EN low whenever GPIO2 is not driven: during reset, in the ROM bootloader, while flashing and before `app_main`. Task 1.4 confirms this.
 2. **Off first:** `pump_init()` is the first call in `app_main` and drives GPIO2 low (level set before the pin becomes an output). `esp_restart()` drives it low again through a shutdown handler.
-3. **Hard cap in the module:** `pump_run()` refuses anything outside 1 to `PUMP_MAX_S` (75 s since 2026-12-26, System ADR-007; it was 60 s) and has no "on" without a time. Callers (console, watering logic, BLE) cannot get around it.
+3. **Hard cap in the module:** `pump_run_ms()` refuses anything outside 1 to `PUMP_MAX_MS` (75 000 ms since 2026-12-26, System ADR-007; it was 60 s) and has no "on" without a time. Callers (console, watering logic, BLE) cannot get around it.
 4. **Two stops:** a one-shot `esp_timer` stops the pump on time; a separate guard task checks every 0.5 s and stops it if it is still on 1 s after the planned stop.
 5. **Watchdog reset:** the guard task is watched by the task watchdog, and the watchdog now panics (`CONFIG_ESP_TASK_WDT_PANIC=y`). A hung guard or a starved idle task resets the chip within 5 s, and the reset drops back to layer 1.
 

@@ -69,7 +69,7 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `moisture` | One moisture reading in calibrated mV (higher is drier): trimmed mean of 32 samples over about 320 ms, with their min and max |
 | `moisture watch <s>` | One reading a second for 1-600 s |
 | `pump` | Pump state: off, or on with elapsed and planned ms |
-| `pump <seconds>` | Run the pump for 1-60 s; it stops by itself ([ADR-007](DECISIONS.md)). The limit becomes 75 s in task 2.2 |
+| `pump <seconds>` | Run the pump for 1-75 s; it stops by itself ([ADR-007](DECISIONS.md)). A raw debug command: it skips the watering logic and the 500 ml limit |
 | `pump stop` | Stop the pump now |
 | `restart` | Reboot |
 
@@ -78,7 +78,7 @@ Button gestures are logged as `I (…) canopy: Button: short press` (or `2 s hol
 After a crash the C6 stores a core dump and reboots; `coredump` on the console confirms it. To decode it, leave the monitor and run `idf.py -p $CANOPY_PORT coredump-info` with the same build (it needs the matching `build/canopy.elf`).
 
 ## PC unit tests
-The pure-logic modules (button gestures, LED gradient, IR codec, moisture filter; later the watering logic and the log) are tested on the PC with Unity from the ESP-IDF tree ([ADR-005](DECISIONS.md)). Needs only `cmake`, `ninja` and `gcc`; ESP-IDF does not have to be activated.
+The pure-logic modules (button gestures, LED gradient, IR codec, moisture filter and calibration, settings rules; later the watering logic and the log) are tested on the PC with Unity from the ESP-IDF tree ([ADR-005](DECISIONS.md)). Needs only `cmake`, `ninja` and `gcc`; ESP-IDF does not have to be activated.
 ```sh
 FW/test/host/run      # builds with -Werror and sanitizers, runs ctest
 ```
@@ -93,8 +93,9 @@ In VS Code: Terminal > Run Task > *FW: PC tests*.
 | `components/button/` | Button on GPIO9: 10 ms polling task; `gesture.c` is the pure-logic gesture detector ([ADR-004](DECISIONS.md)) |
 | `components/leds/` | RGB LED (WS2812 via `espressif/led_strip`) and blue LED, with blink modes; `led_color.c` is the pure-logic moisture gradient |
 | `components/ir/` | IR LED on GPIO3 through RMT with a 38 kHz carrier; `ir_codec.c` is the pure-logic frame building (NEC test frame, timings to RMT symbols) |
-| `components/moisture/` | Moisture sensor on GPIO1 (ADC1 channel 1, 12 dB, eFuse calibration) in mV ([ADR-006](DECISIONS.md)); `mv_filter.c` is the pure-logic trimmed mean |
-| `components/pump/` | Pump on GPIO2 with a hard 60 s cap, a timer stop and a watchdog-watched guard task ([ADR-007](DECISIONS.md)) |
+| `components/moisture/` | Moisture sensor on GPIO1 (ADC1 channel 1, 12 dB, eFuse calibration) in mV ([ADR-006](DECISIONS.md)); `mv_filter.c` (trimmed mean) and `moisture_cal.c` (calibration points, mV to %) are pure logic |
+| `components/pump/` | Pump on GPIO2 with a hard 75 s cap (`pump_limits.h`), a timer stop and a watchdog-watched guard task ([ADR-007](DECISIONS.md)) |
+| `components/settings/` | Settings ([ADR-008](DECISIONS.md), System ADR-010); `settings_rules.c` is the pure-logic table of ranges and defaults, the refusal checks and the ml-to-run-time conversion |
 | `components/ble/` | NimBLE: advertising as "Canopy" (Phase 0); GATT service in Phase 5 |
 | `partitions.csv` | Flash layout ([ADR-003](DECISIONS.md)) |
 | `sdkconfig.defaults` | Build configuration; `sdkconfig` is generated and not committed ([ADR-002](DECISIONS.md)) |

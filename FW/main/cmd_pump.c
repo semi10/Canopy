@@ -1,4 +1,5 @@
-/* Pump commands (FW task 1.2). The pump runs in the background: `pump stop` works meanwhile. */
+/* Pump commands (FW task 1.2). The pump runs in the background: `pump stop` works meanwhile.
+ * A raw debug command: it bypasses the watering logic and its limits on ml (FW task 3.6). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,8 +29,8 @@ static int cmd_pump(int argc, char **argv)
     if (argc == 2) {
         char *end;
         long s = strtol(argv[1], &end, 10);
-        if (*argv[1] != '\0' && *end == '\0' && s >= 1 && s <= PUMP_MAX_S) {
-            esp_err_t err = pump_run((uint32_t)s);
+        if (*argv[1] != '\0' && *end == '\0' && s >= 1 && s <= PUMP_MAX_MS / 1000) {
+            esp_err_t err = pump_run_ms((uint32_t)s * 1000u);
             if (err == ESP_ERR_INVALID_STATE) {
                 printf("Pump already on: `pump stop` first\n");
             }
@@ -38,8 +39,8 @@ static int cmd_pump(int argc, char **argv)
     }
     printf("usage:\n"
            "  pump              is it running?\n"
-           "  pump <seconds>    run for 1-%d s, then stop by itself\n"
-           "  pump stop         stop now\n", PUMP_MAX_S);
+           "  pump <seconds>    run for 1-%u s, then stop by itself\n"
+           "  pump stop         stop now\n", PUMP_MAX_MS / 1000);
     return 1;
 }
 

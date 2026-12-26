@@ -46,3 +46,11 @@ target_include_directories(test_ir_codec PRIVATE ${FW}/components/ir/include)
 
 canopy_test(test_mv_filter test_mv_filter.c ${FW}/components/moisture/mv_filter.c)
 target_include_directories(test_mv_filter PRIVATE ${FW}/components/moisture/include)
+
+canopy_test(test_moisture_cal test_moisture_cal.c ${FW}/components/moisture/moisture_cal.c)
+target_include_directories(test_moisture_cal PRIVATE ${FW}/components/moisture/include)
+
+canopy_test(test_settings_rules test_settings_rules.c ${FW}/components/settings/settings_rules.c
+            ${FW}/components/moisture/moisture_cal.c)
+target_include_directories(test_settings_rules PRIVATE ${FW}/components/settings/include
+                           ${FW}/components/moisture/include ${FW}/components/pump/include)

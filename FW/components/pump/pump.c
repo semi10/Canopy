@@ -89,29 +89,29 @@ esp_err_t pump_init(void)
     BaseType_t ok = xTaskCreate(guard_task, "pump_guard", 2560, NULL, 6, NULL);
     ESP_RETURN_ON_FALSE(ok == pdPASS, ESP_ERR_NO_MEM, TAG, "guard task");
 
-    ESP_LOGI(TAG, "Pump ready (GPIO%d, off; at most %d s a run)", PUMP_GPIO, PUMP_MAX_S);
+    ESP_LOGI(TAG, "Pump ready (GPIO%d, off; at most %u ms a run)", PUMP_GPIO, PUMP_MAX_MS);
     return ESP_OK;
 }
 
-esp_err_t pump_run(uint32_t seconds)
+esp_err_t pump_run_ms(uint32_t ms)
 {
     ESP_RETURN_ON_FALSE(s_lock, ESP_ERR_INVALID_STATE, TAG, "not initialised");
-    ESP_RETURN_ON_FALSE(seconds >= 1 && seconds <= PUMP_MAX_S, ESP_ERR_INVALID_ARG, TAG,
-                        "%lu s is outside 1-%d s", (unsigned long)seconds, PUMP_MAX_S);
+    ESP_RETURN_ON_FALSE(ms >= 1 && ms <= PUMP_MAX_MS, ESP_ERR_INVALID_ARG, TAG,
+                        "%lu ms is outside 1-%u ms", (unsigned long)ms, PUMP_MAX_MS);
 
     esp_err_t err = ESP_OK;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (s_running) {
         err = ESP_ERR_INVALID_STATE;
     } else {
-        uint64_t us = (uint64_t)seconds * 1000000u;
+        uint64_t us = (uint64_t)ms * 1000u;
         err = esp_timer_start_once(s_timer, us); /* arm the stop before starting */
         if (err == ESP_OK) {
             s_start_us = esp_timer_get_time();
             s_deadline_us = s_start_us + (int64_t)us;
             s_running = true;
             gpio_set_level(PUMP_GPIO, PUMP_ON_LEVEL);
-            ESP_LOGI(TAG, "Pump on for %lu s", (unsigned long)seconds);
+            ESP_LOGI(TAG, "Pump on for %lu ms", (unsigned long)ms);
         }
     }
     xSemaphoreGive(s_lock);
