@@ -1,4 +1,5 @@
-/* Moisture commands (FW tasks 1.1, 2.2): averaged sensor voltage in mV, and % once calibrated. */
+/* Moisture commands (FW tasks 1.1, 2.2, 2.3): averaged sensor voltage in mV, % once
+ * calibrated, and the minute sampler's latest reading. */
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,9 +9,11 @@
 #include "esp_check.h"
 #include "esp_console.h"
 #include "freertos/FreeRTOS.h"
+#include "esp_timer.h"
 #include "freertos/task.h"
 #include "moisture.h"
 #include "moisture_cal.h"
+#include "sampler.h"
 #include "settings.h"
 
 static const char *TAG = "cmd_moisture";
@@ -41,8 +44,35 @@ static bool print_reading(void)
     return true;
 }
 
+static int print_last(void)
+{
+    sampler_sample_t s;
+    sampler_last(&s);
+    if (!s.taken) {
+        printf("No reading yet\n");
+        return 0;
+    }
+    int64_t now = esp_timer_get_time();
+    if (!s.read_ok) {
+        printf("No valid %%: read failed");
+    } else if (s.status == MOISTURE_PCT_OK) {
+        printf("%u %% (%u mV)", s.pct, s.mv);
+    } else {
+        printf("No valid %%: %s (%u mV)",
+               s.status == MOISTURE_PCT_NOT_CALIBRATED ? "not calibrated" : "sensor out of range", s.mv);
+    }
+    long ago = (long)((now - s.at_us) / 1000000);
+    long next = s.next_us > now ? (long)((s.next_us - now + 999999) / 1000000) : 0;
+    printf(", %ld s ago; next reading in %ld s%s\n", ago, next,
+           next == 0 ? " (waiting for the pump)" : "");
+    return 0;
+}
+
 static int cmd_moisture(int argc, char **argv)
 {
+    if (argc == 2 && strcmp(argv[1], "last") == 0) {
+        return print_last();
+    }
     if (argc == 1) {
         return print_reading() ? 0 : 1;
     }
@@ -62,15 +92,17 @@ static int cmd_moisture(int argc, char **argv)
     }
     printf("usage:\n"
            "  moisture                one averaged reading: %% once calibrated, and mV (higher is drier)\n"
-           "  moisture watch <s>      one reading a second for 1-%d s\n", WATCH_MAX_S);
+           "  moisture watch <s>      one reading a second for 1-%d s\n"
+           "  moisture last           the minute sampler's latest reading (what the RGB LED shows)\n",
+           WATCH_MAX_S);
     return 1;
 }
 
 esp_err_t cmd_moisture_register(void)
 {
     static const esp_console_cmd_t cmd = {
-        .command = "moisture", .help = "Read the moisture sensor: % (once calibrated) and mV; `moisture watch <s>` repeats once a second",
-        .hint = "[watch <s>]", .func = cmd_moisture,
+        .command = "moisture", .help = "Read the moisture sensor: % (once calibrated) and mV; `moisture watch <s>` repeats once a second; `moisture last` shows the minute sampler's reading",
+        .hint = "[watch <s> | last]", .func = cmd_moisture,
     };
     ESP_RETURN_ON_ERROR(esp_console_cmd_register(&cmd), TAG, "register moisture");
     return ESP_OK;

@@ -36,7 +36,7 @@ cd FW
 idf.py build
 idf.py -p $CANOPY_PORT flash monitor     # Ctrl+] leaves the monitor
 ```
-**Shortcut:** `FW/tools/idf <args>` runs `idf.py -p <C6 port> <args>` with ESP-IDF activated, from any shell and any folder (for example `FW/tools/idf flash monitor`). `CANOPY_PORT` overrides the port. In VS Code the same commands are tasks (Terminal > Run Task: *FW: build*, *FW: flash and monitor*, *FW: monitor*, *FW: core dump info*, *FW: regenerate sdkconfig*); Ctrl+Shift+B builds.
+**Shortcut:** `FW/tools/idf <args>` runs `idf.py -p <C6 port> <args>` with ESP-IDF activated, from any shell and any folder (for example `FW/tools/idf flash monitor`). `CANOPY_PORT` overrides the port. In VS Code the same commands are tasks (Terminal > Run Task: *FW: build*, *FW: flash* (no monitor, so the port stays free), *FW: flash and monitor*, *FW: monitor*, *FW: core dump info*, *FW: regenerate sdkconfig*); Ctrl+Shift+B builds.
 
 After `sdkconfig.defaults` changes (for example after a `git pull`), delete the generated `sdkconfig` before building: values already in `sdkconfig` win over the defaults.
 
@@ -64,10 +64,13 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `led moist <pct> [critical]` | RGB moisture gradient: green at 100 %, yellow at 80 %, red at or below critical (default 55) |
 | `led sweep [critical]` | Runs the gradient (critical default 55) from 100 % down to 0 % in 5 % steps, 0.3 s each |
 | `led fault` | RGB red blinking at 1 Hz |
+| `led white` | RGB steady dim white, as shown while there is no valid % |
+| `led auto` | Give the RGB LED back to the moisture sampler. Every other RGB command above keeps the LED until then |
 | `ir nec <addr> <cmd>` | IR test frame in the NEC format (address and command 0-255, `0x..` accepted), 38 kHz carrier |
 | `ir burst <ms>` | Continuous 38 kHz carrier for 1-1000 ms |
 | `moisture` | One moisture reading: % once calibrated (or *not calibrated* / *out of range*), and calibrated mV (higher is drier): trimmed mean of 32 samples over about 320 ms, with their min and max |
 | `moisture watch <s>` | One reading a second for 1-600 s |
+| `moisture last` | The minute sampler's latest reading (what the RGB LED shows): % or why there is none, how long ago, and when the next is due |
 | `pump` | Pump state: off, or on with elapsed and planned ms |
 | `pump <seconds>` | Run the pump for 1-75 s; it stops by itself ([ADR-007](DECISIONS.md)). A raw debug command: it skips the watering logic and the 500 ml limit |
 | `pump stop` | Stop the pump now |
@@ -93,7 +96,7 @@ In VS Code: Terminal > Run Task > *FW: PC tests*.
 ## Layout
 | Path | Contents |
 |------|----------|
-| `main/` | `app_main`, debug console (`app_console.c`, commands in `cmd_<area>.c`, [ADR-005](DECISIONS.md)) |
+| `main/` | `app_main`, debug console (`app_console.c`, commands in `cmd_<area>.c`, [ADR-005](DECISIONS.md)); `sampler.c` reads the moisture every minute (never while the pump runs, nor in the 2 s after) and shows it on the RGB LED: the gradient, or dim white with no valid % |
 | `components/button/` | Button on GPIO9: 10 ms polling task; `gesture.c` is the pure-logic gesture detector ([ADR-004](DECISIONS.md)) |
 | `components/leds/` | RGB LED (WS2812 via `espressif/led_strip`) and blue LED, with blink modes; `led_color.c` is the pure-logic moisture gradient |
 | `components/ir/` | IR LED on GPIO3 through RMT with a 38 kHz carrier; `ir_codec.c` is the pure-logic frame building (NEC test frame, timings to RMT symbols) |

@@ -22,6 +22,15 @@
             "problemMatcher": []
         },
         {
+            "label": "FW: flash",
+            "detail": "Builds if needed and flashes; no monitor, so the port is free afterwards.",
+            "type": "process",
+            "command": "${workspaceFolder}/FW/tools/idf",
+            "args": ["flash"],
+            "presentation": { "panel": "dedicated" },
+            "problemMatcher": { "base": "$gcc", "fileLocation": "absolute" }
+        },
+        {
             "label": "FW: monitor",
             "detail": "Serial monitor only. Ctrl+] leaves it.",
             "type": "process",

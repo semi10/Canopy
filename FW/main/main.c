@@ -1,6 +1,6 @@
 /*
  * Canopy firmware entry point.
- * Phase 1: hardware bring-up from the debug console. Behaviour: System/OVERVIEW.md.
+ * Phase 1-2: hardware bring-up from the debug console; minute moisture sampling. Behaviour: System/OVERVIEW.md.
  */
 #include "app_console.h"
 #include "button.h"
@@ -11,6 +11,7 @@
 #include "moisture.h"
 #include "leds.h"
 #include "pump.h"
+#include "sampler.h"
 #include "settings.h"
 
 static const char *TAG = "canopy";
@@ -32,6 +33,7 @@ void app_main(void)
     ESP_ERROR_CHECK(leds_init());
     ESP_ERROR_CHECK(ir_init());
     ESP_ERROR_CHECK(moisture_init());
+    ESP_ERROR_CHECK(sampler_start()); /* minute moisture readings drive the RGB LED */
     ESP_ERROR_CHECK(button_start(on_gesture));
     ESP_ERROR_CHECK(canopy_ble_start());
 

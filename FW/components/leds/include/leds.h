@@ -25,6 +25,10 @@ extern "C" {
  *  midpoint seen head-on (task 1.8); from the side the LED looks greener. */
 #define LEDS_GREEN_SCALE 50
 
+/** Level (0-255, each of R, G and B) of the steady dim white shown while there is
+ *  no valid % (System ADR-010): well below LEDS_BRIGHTNESS, so it reads as waiting. */
+#define LEDS_WHITE_LEVEL 16
+
 typedef enum {
     LEDS_BLUE_OFF,
     LEDS_BLUE_ON,      /* a device is connected */
@@ -44,6 +48,9 @@ void leds_rgb_color(uint8_t r, uint8_t g, uint8_t b);
 
 /** Moisture gradient: green at 100 %, yellow at 80 %, red at or below critical (see led_color.h). */
 void leds_rgb_moisture(uint8_t percent, uint8_t critical);
+
+/** No valid %: steady dim white (not calibrated, or the sensor reads out of range). */
+void leds_rgb_no_reading(void);
 
 /** Fault: red blinking at 1 Hz. */
 void leds_rgb_fault(void);

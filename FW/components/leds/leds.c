@@ -155,6 +155,11 @@ void leds_rgb_moisture(uint8_t percent, uint8_t critical)
                                           LEDS_GREEN_SCALE));
 }
 
+void leds_rgb_no_reading(void)
+{
+    set_rgb(RGB_COLOR, (led_rgb_t){ LEDS_WHITE_LEVEL, LEDS_WHITE_LEVEL, LEDS_WHITE_LEVEL });
+}
+
 void leds_rgb_fault(void)
 {
     set_rgb(RGB_FAULT, (led_rgb_t){ 0, 0, 0 });

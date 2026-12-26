@@ -10,6 +10,7 @@
 #include "esp_check.h"
 #include "esp_console.h"
 #include "moisture_cal.h"
+#include "sampler.h"
 #include "settings.h"
 
 static const char *TAG = "cmd_settings";
@@ -85,6 +86,9 @@ static int cmd_set(int argc, char **argv)
             char msg[128];
             esp_err_t err = settings_set(id, (uint16_t)v, msg, sizeof msg);
             printf("%s%s\n", err == ESP_OK ? "" : "Refused: ", msg);
+            if (err == ESP_OK) {
+                sampler_poke(); /* the LED follows a new critical level or calibration at once */
+            }
             return err == ESP_OK ? 0 : 1;
         }
     }
@@ -102,6 +106,9 @@ static int cmd_calibrate(int argc, char **argv)
         char msg[128];
         esp_err_t err = settings_calibrate(dry ? SETTINGS_CAL_DRY : SETTINGS_CAL_WET, msg, sizeof msg);
         printf("%s\n", msg);
+        if (err == ESP_OK) {
+            sampler_poke();
+        }
         return err == ESP_OK ? 0 : 1;
     }
     printf("usage:\n"
