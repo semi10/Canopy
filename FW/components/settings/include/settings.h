@@ -4,7 +4,8 @@
  *
  * This module also owns NVS start-up: if NVS cannot be used it is erased and
  * the C6 carries on with the defaults, and a *settings reset* flag is raised
- * (kept in NVS, so it survives a reboot until cleared).
+ * (kept in NVS, so it survives a reboot until cleared). The flag is also raised
+ * when a marker key is missing: NVS dropped corrupt pages by itself, or the C6 is new.
  */
 #pragma once
 

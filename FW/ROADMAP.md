@@ -35,11 +35,12 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 - [x] 2.3 Sample every minute (skipped while the pump runs) and drive the RGB gradient from the %; steady dim white when there is no valid % (not calibrated, or outside 100-3100 mV) (System ADR-010). Done 2026-12-26 (`main/sampler.c`, dim white = 16/255 per channel, Semion's check): readings 60 s apart; with the sensor dipped in water between two readings the LED went from red (0 %, 1776 mV) to green (100 %, 1332 mV) at the next one, about 40 s later; dim white when not calibrated and when the unpowered sensor reads 8 mV (out of range); a reading due during a pump run waited until 2.1 s after `pump stop`; a successful `set` or `calibrate` triggers a reading at once; `led` debug commands keep the LED through a reading until `led auto`; the sampler task has 2336 B of stack left
 - [x] 2.4 Calibrate with the real pot (Semion): the wet point. Done 2026-12-26: on the air/water scale (1776 / 1333 mV) the pot read 1705 mV a few hours after a thorough watering, and 1645 mV (30 %) once the sensor was pushed in to its line and the soil pressed around it, steady within ±3 mV over 30 readings. So the points are taken in the soil (System ADR-010, amended, Semion's call): wet = 1645 mV (the mean of those 30 readings, spread 5 mV), dry unset until the pot has dried out (task 3.7)
 - [x] 2.5 FW CI: a GitHub Actions Linux job that runs the PC tests (`FW/test/host`) and builds the firmware in the `espressif/idf:v6.1.1` image on every PR (Phase 1 review). Done 2026-12-26 (`.github/workflows/fw.yml`): the first run on PR #3 passed in 2 min 25 s, 4 test suites with gcc 13.3 and sanitizers, app 0xb1990 bytes as on the PC
+- [x] 2.6 Phase 2 architecture review. Done 2026-12-26: the *settings reset* flag is also raised when a marker key is missing at boot, since NVS drops corrupt pages by itself without an error (System ADR-010, amended, Semion's call); checked on the board: the first boot without a marker raised the flag with the stored values kept, and after `settings ack` it stayed clear across `restart`; the sampler and `moisture` read both calibration points in one call; follow-ups in 3.1 (sampler into the app task, calibration as a job) and 5.3 (several settings at once, every no-valid-% reason in Status); FW ADR-008 corrected on power cuts between key writes
 
 **Done when**: settings survive a reboot and the RGB LED follows the soil.
 
 ## Phase 3: Watering logic
-- [ ] 3.1 Brainstorm: state machine states and transitions (hourly sample, water, soak, check, fault, acknowledge, manual, daily limit). From the Phase 1 review: one app task with an event queue receives every input (button, BLE, timers, console) and is the only caller of the pump, LEDs and log (record as an FW ADR); the pump reports the end of a run with its reason (time up, stopped, guard) through an on-stop callback; a sample due while the pump runs waits until it stops plus 2 s (the reading shifts up to +19 mV while pumping, task 1.3)
+- [ ] 3.1 Brainstorm: state machine states and transitions (hourly sample, water, soak, check, fault, acknowledge, manual, daily limit). From the Phase 1 review: one app task with an event queue receives every input (button, BLE, timers, console) and is the only caller of the pump, LEDs and log (record as an FW ADR); the pump reports the end of a run with its reason (time up, stopped, guard) through an on-stop callback; a sample due while the pump runs waits until it stops plus 2 s (the reading shifts up to +19 mV while pumping, task 1.3). From the Phase 2 review: the minute sampler (`main/sampler.c`, task 2.3) becomes a timer event of the app task, which then owns the RGB LED; the 2 s wait uses the pump's on-stop callback in place of polling; the hourly sample joins it. A calibration point (10 readings over about 10 s) runs as a job in the app task, never blocking its caller (the BLE task in Phase 5), and its result is reported through Status
 - [ ] 3.2 Decide: what happens when the daily limit is reached while still at or below critical
 - [ ] 3.3 Automatic watering runs only with the switch On, the watering amount set and both calibration points set (System ADR-007); each missing condition is reported in Status
 - [ ] 3.4 Implement as a pure-logic module with no hardware calls
@@ -61,7 +62,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 ## Phase 5: BLE
 - [ ] 5.1 Implement the GATT service per `System/PROTOCOL.md` v1
 - [ ] 5.2 Bonding, 1-minute pairing window, 2 connections, blue LED states
-- [ ] 5.3 Status notifications, settings, commands, paged log transfer with % conversion
+- [ ] 5.3 Status notifications, settings, commands, paged log transfer with % conversion. From the Phase 2 review: a change of several settings is checked as a whole, then its keys are written in an order where every step passes the rules (FW ADR-008); Status carries every reason there is no valid % as its own flag (not calibrated, out of range), since one can hide the other
 - [ ] 5.4 Fault pushed on raise and on connect
 
 **Done when**: every feature can be driven from `canopy-cli`.
@@ -79,7 +80,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 |-------|--------|---------|-----------|
 | 0. Setup | Done | 2026-12-19 | 2026-12-19 |
 | 1. Bring-up | Done | 2026-12-21 | 2026-12-26 |
-| 2. Moisture model | In progress | 2026-12-26 | |
+| 2. Moisture model | Done | 2026-12-26 | 2026-12-26 |
 | 3. Watering logic | Not started | | |
 | 4. Log and time | Not started | | |
 | 5. BLE | Not started | | |

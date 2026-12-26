@@ -75,7 +75,7 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `pump <seconds>` | Run the pump for 1-75 s; it stops by itself ([ADR-007](DECISIONS.md)). A raw debug command: it skips the watering logic and the 500 ml limit |
 | `pump stop` | Stop the pump now |
 | `settings` | Every setting with its range and default, the watering run it gives, the calibration state and the *settings reset* flag ([ADR-008](DECISIONS.md), System ADR-010) |
-| `settings ack` | Clear the *settings reset* flag (raised when NVS had to be erased at boot) |
+| `settings ack` | Clear the *settings reset* flag (raised when NVS had to be erased at boot, or the settings were found missing: lost, or a new C6) |
 | `set <key> <value>` | Change a setting, stored at once; refused with the reason if it breaks a range or a limit. `flow_dml` is in 0.1 ml/s; 0 unsets `amount_ml` and the calibration points |
 | `calibrate dry\|wet` | Store the sensor's reading now as 0 % (dry) or 100 % (wet): 10 readings 1 s apart (about 10 s), refused if they spread more than 20 mV, if the pump runs, or if dry is not 100 mV above wet |
 | `restart` | Reboot |

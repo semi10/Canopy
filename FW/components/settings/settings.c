@@ -19,6 +19,10 @@ static const char *TAG = "settings";
 
 #define NAMESPACE "settings"
 #define KEY_RESET_FLAG "reset_flag" /* not a setting: set after an erase */
+/* Not a setting either: written once the settings exist. Missing at boot means they
+ * were lost (NVS erased, or corrupt pages that NVS dropped by itself) or never set
+ * (a new C6); either way the settings reset flag is raised (System ADR-010). */
+#define KEY_MARKER "marker"
 
 static SemaphoreHandle_t s_lock;
 static settings_t s_cur;
@@ -68,8 +72,16 @@ esp_err_t settings_init(void)
     s_lock = xSemaphoreCreateMutex();
     ESP_RETURN_ON_FALSE(s_lock, ESP_ERR_NO_MEM, TAG, "mutex");
 
-    if (erased) {
+    uint16_t marker;
+    bool lost = nvs_get_u16(s_nvs, KEY_MARKER, &marker) == ESP_ERR_NVS_NOT_FOUND;
+    if (lost && !erased) {
+        ESP_LOGW(TAG, "No settings marker in NVS (a new C6, or NVS lost its data): "
+                      "raising the settings reset flag");
+    }
+    if (erased || lost) {
+        /* The flag first, then the marker: a power cut in between keeps the flag. */
         ESP_RETURN_ON_ERROR(write_key(KEY_RESET_FLAG, 1), TAG, "reset flag");
+        ESP_RETURN_ON_ERROR(write_key(KEY_MARKER, 1), TAG, "marker");
     }
     uint16_t flag = 0;
     nvs_get_u16(s_nvs, KEY_RESET_FLAG, &flag); /* missing: 0 */
