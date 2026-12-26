@@ -172,7 +172,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 
 ## ADR-010: Settings, calibration and sampling rules
 
-**Date**: 2026-12-26
+**Date**: 2026-12-26, amended the same day (calibration in the pot's soil, FW task 2.4)
 **Status**: Accepted (Phase 2 brainstorm, each point Semion's call)
 
 **Context**: Phase 2 stores the settings and the calibration on the C6 and turns readings into %. The Host (Phase 5 and 7) shows and edits them, so both sides need the same ranges, refusal rules and states.
@@ -191,6 +191,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
   | Calibration dry / wet | 100-3100 mV each | unset (blocks automatic watering) |
 
 - **Calibration point:** the average of 10 samples taken 1 s apart (each sample is already a trimmed mean of 32 ADC reads). Refused, with the reason, if the samples spread more than 20 mV, if the pump is running, or if dry does not read at least 100 mV above wet (the U101 reads higher when drier). Either point can be redone at any time; % exists only when both are set and pass. % is clamped to 0-100.
+- **Calibrate in the pot's own soil** (amended in FW task 2.4, Semion's call), with the sensor pushed in to its line and the soil pressed firmly around it: **wet** (100 %) is the soil after a thorough watering, once it has drained; **dry** (0 %) is the same soil when it is truly dry. Measured on the bench: 1776 mV in air, 1333 mV in water, and the pot a few hours after a thorough watering 1645 mV, only 30 % on the air/water scale. Seating the sensor properly moved that reading by 60 mV, so moving the sensor means calibrating again.
 - **Sampling:** every minute for the RGB LED and the Status %, every hour for the log and the watering decision. No sample while the pump runs; a due one waits until 2 s after it stops.
 - **No valid %** (not calibrated, or a reading outside 100-3100 mV): the RGB LED shows steady dim white, Status says why, and automatic watering is blocked. The fault blink takes priority.
 - **NVS erase at boot** (format change, or NVS full or corrupted): erase and carry on with the defaults, and raise a *settings reset* flag in Status and the log so the Host can prompt to re-send the settings and recalibrate. Bonds are lost too, so clients pair again.
@@ -202,8 +203,9 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 - **Hourly sampling only**: rejected. The LED and Status would lag by up to an hour.
 - **LED off, or a slow blue/purple pulse, before calibration**: rejected. Off looks like no power; a pulse looks like a fault.
 - **Don't erase NVS; run on RAM defaults and blink an error**: rejected. The C6 could not be controlled from the Host until someone erased it over USB.
+- **Calibrate in air (dry) and water (wet)**: easy to repeat and independent of how the sensor sits, but rejected. The pot would use only about 0-30 % of the scale, so the 55 % critical default would mean nothing, and a just-watered pot would read 30 %.
 
-**Consequences**: PROTOCOL.md v1 (Phase 5) carries these ranges, the refusal reasons, the *settings reset* flag and the "no valid %" reasons in Status.
+**Consequences**: PROTOCOL.md v1 (Phase 5) carries these ranges, the refusal reasons, the *settings reset* flag and the "no valid %" reasons in Status. The Host's calibration steps ask for "soil just watered and drained" and "dry soil", not water and air. The dry point can only be taken once the pot has dried out, so until then there is no valid % and automatic watering stays blocked. If the dry soil reads less than 100 mV above the wet point, the C6 refuses it and this rule is revisited.
 
 ---
 

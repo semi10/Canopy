@@ -40,6 +40,7 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 ### Moisture measurement and calibration
 - The C6 samples the sensor **every minute** for the RGB LED and the Status %, and **every hour** for the log and the watering decision ([ADR-010](DECISIONS.md)). Each sample averages 32 ADC reads. No sample is taken while the pump runs (the reading shifts up to +19 mV); one that falls due waits until 2 s after it stops.
 - Two-point linear calibration: the Host sends **Calibrate dry** and **Calibrate wet** commands, and the C6 stores its own raw reading as 0 % and 100 %. A point is the average of 10 samples taken 1 s apart, and is refused (with the reason) if they spread more than 20 mV, if the pump is running, or if dry does not read at least 100 mV above wet ([ADR-010](DECISIONS.md)). % is clamped to 0-100.
+- Both points are taken in the pot's own soil, with the sensor in to its line: wet is the soil after a thorough watering, once drained; dry is the same soil when truly dry. Air and water span a much wider range than the pot uses ([ADR-010](DECISIONS.md)).
 - The flash log stores the **raw** reading: the sensor voltage in calibrated millivolts, before conversion to % ([FW ADR-006](../FW/DECISIONS.md)). Calibration changes are logged as events, so the % for any record can be computed with the calibration that was active then.
 - The C6 converts raw to % itself. **Only % goes over Bluetooth.** Raw readings appear only on the USB debug console.
 
