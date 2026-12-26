@@ -42,7 +42,9 @@ After `sdkconfig.defaults` changes (for example after a `git pull`), delete the 
 
 `idf.py flash` writes the bootloader, partition table, `otadata` and the app to `ota_0`. It does not touch `nvs` or `log`. To wipe everything (settings, bonds, log): `idf.py -p $CANOPY_PORT erase-flash`.
 
-The board resets into the bootloader through the USB Serial/JTAG port, so no button press is needed. If it ever stops responding, hold the button while plugging in USB to force download mode.
+The board resets into the bootloader through the USB Serial/JTAG port, so no button press is needed. If it ever stops responding, hold the button while powering it up (USB, or the barrel supply in the final wiring) to force download mode.
+
+**The C6 gets 5 V from its red Grove wire or from USB, never both** (System ADR-009): its Grove 5 V is tied to the USB 5 V with no diode. For development, disconnect the C6's red Grove wire and use an ordinary USB cable; the Watering Unit still runs from the barrel supply through the splitter. Plug in USB before switching the barrel supply on, and switch it off before unplugging USB.
 
 ### Debug console
 The monitor shows the log and a `canopy>` prompt. Commands:

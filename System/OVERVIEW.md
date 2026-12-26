@@ -15,7 +15,7 @@ The C6 must work fully on its own: the PC is on during work hours only.
 | Item | Detail |
 |------|--------|
 | MCU board | M5Stack NanoC6: ESP32-C6FH4 (RISC-V, 160 MHz, 4 MB flash), BLE 5.3 only (no Bluetooth Classic) |
-| Power | 5 V 2 A USB supply, always on, no sleep modes. Feeds the C6 and, directly, the Watering Unit's pump |
+| Power | 5 V 3 A barrel supply, always on, no sleep modes. A Grove lead soldered to it feeds a Grove Y-splitter that powers both the C6 (through its Grove 5 V) and the Watering Unit ([ADR-009](DECISIONS.md)). For development the C6's red Grove wire is disconnected and the C6 runs from USB: the C6 gets 5 V from one or the other, never both |
 | Watering unit | M5Stack Watering Unit (U101): capacitive moisture sensor + 5 W pump |
 | AC | Brand and model TBD. The C6 sits about 4 m from the AC, aimed straight at its IR receiver (about 0°) |
 | PC | Windows 11, built-in Bluetooth LE |
@@ -31,7 +31,7 @@ The C6 must work fully on its own: the PC is on during work hours only.
 | Button | 9 | Also the boot strap pin: held at power-up it enters download mode |
 | Grove white | 1 | Moisture analog output (ADC1 channel 1). Measured 1.79 V in dry air, 1.35 V in water: higher is drier, within 3.3 V |
 | Grove yellow | 2 | PUMP_EN, active high. The Watering Unit has a 10 kΩ pull-down to GND, so the pump stays off while GPIO2 is undriven |
-| Grove 5 V / GND | | 5 V at 600 mA max. Too little for the 5 W pump: the Watering Unit's 5 V is fed directly from the 2 A USB supply (see FW roadmap task 1.3); only GND, analog and PUMP_EN go to the C6 |
+| Grove 5 V / GND | | Grove 5 V is wired straight to the board's 5 V rail (USB VBUS after a 1 A PTC fuse, no diode), so 5 V fed in through Grove powers the C6. In the final wiring the barrel supply feeds this pin through the splitter, and the pump's current goes from the splitter to the Watering Unit without passing through the C6 board ([ADR-009](DECISIONS.md)) |
 
 There is no battery-backed RTC: the Host sets the clock on every connect.
 
@@ -45,13 +45,14 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 
 ### Automatic watering
 - **Automatic watering On/Off:** Host setting, stored in NVS, **Off by default** ([ADR-007](DECISIONS.md)). While Off, the C6 still samples, logs and shows moisture, but never starts the pump by itself. Manual watering is not affected.
-- With the switch On, watering happens only when a sample is **at or below the critical level**, the pump run time has been set from the Host, and the sensor is calibrated (both dry and wet points set). Otherwise the pump never runs by itself.
+- With the switch On, watering happens only when a sample is **at or below the critical level**, the watering amount has been set from the Host, and the sensor is calibrated (both dry and wet points set). Otherwise the pump never runs by itself.
 - **Critical level:** Host setting, default 55 %.
 - After the pump stops, the C6 waits the **soak delay** (Host setting, default 15 min) and takes a check sample.
   - Above critical: watering OK.
   - Still at or below critical: **fault**.
 - **Waterings per day:** Host setting, default 1, firmware ceiling 4. This is only a ceiling; it never causes watering by itself.
-- **Pump run time cap:** 60 s per run. The pump moves 10 ml/s, so at most 600 ml a run; the pump run time set from the Host picks the actual amount.
+- **Watering amount:** Host setting in ml, no default. The C6 converts it to a run time with the **flow rate** (Host setting, default 10 ml/s as measured on the bench; the Host can calibrate it by running the pump for a fixed time and entering the ml measured).
+- **Pump run time cap:** 60 s per run, whatever the amount and flow rate: at 10 ml/s, at most 600 ml a run.
 
 ### Fault
 - Raised when the check sample after a watering is still at or below critical.
@@ -61,9 +62,9 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 - Manual watering is still allowed during a fault. The fault stays raised.
 
 ### Manual watering
-- From the Host: a start command runs the pump for the set run time; a second command stops it early.
+- From the Host: a start command gives the set watering amount; a second command stops it early.
 - From the button: a 2 s hold starts manual watering, and another press stops it.
-- Needs the pump run time to be set; otherwise nothing happens.
+- Needs the watering amount to be set; otherwise nothing happens.
 
 ### Button
 | Gesture | Action |
