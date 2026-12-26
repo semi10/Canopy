@@ -66,6 +66,9 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `ir burst <ms>` | Continuous 38 kHz carrier for 1-1000 ms |
 | `moisture` | One moisture reading in calibrated mV (higher is drier): trimmed mean of 32 samples over about 320 ms, with their min and max |
 | `moisture watch <s>` | One reading a second for 1-600 s |
+| `pump` | Pump state: off, or on with elapsed and planned ms |
+| `pump <seconds>` | Run the pump for 1-60 s; it stops by itself ([ADR-007](DECISIONS.md)) |
+| `pump stop` | Stop the pump now |
 | `restart` | Reboot |
 
 Button gestures are logged as `I (…) canopy: Button: short press` (or `2 s hold`, `triple press`).
@@ -87,6 +90,7 @@ In VS Code: Terminal > Run Task > *FW: PC tests*.
 | `components/leds/` | RGB LED (WS2812 via `espressif/led_strip`) and blue LED, with blink modes; `led_color.c` is the pure-logic moisture gradient |
 | `components/ir/` | IR LED on GPIO3 through RMT with a 38 kHz carrier; `ir_codec.c` is the pure-logic frame building (NEC test frame, timings to RMT symbols) |
 | `components/moisture/` | Moisture sensor on GPIO1 (ADC1 channel 1, 12 dB, eFuse calibration) in mV ([ADR-006](DECISIONS.md)); `mv_filter.c` is the pure-logic trimmed mean |
+| `components/pump/` | Pump on GPIO2 with a hard 60 s cap, a timer stop and a watchdog-watched guard task ([ADR-007](DECISIONS.md)) |
 | `components/ble/` | NimBLE: advertising as "Canopy" (Phase 0); GATT service in Phase 5 |
 | `partitions.csv` | Flash layout ([ADR-003](DECISIONS.md)) |
 | `sdkconfig.defaults` | Build configuration; `sdkconfig` is generated and not committed ([ADR-002](DECISIONS.md)) |
@@ -94,5 +98,5 @@ In VS Code: Terminal > Run Task > *FW: PC tests*.
 | `test/host/` | PC unit tests ([ADR-005](DECISIONS.md)) |
 | `tools/idf` | `idf.py` wrapper used by the VS Code tasks in `.vscode/tasks.json` |
 
-More hardware modules (pump, log) are added as components in later tasks.
+The flash log is added as a component in Phase 4.
 

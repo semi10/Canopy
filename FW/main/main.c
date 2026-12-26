@@ -11,6 +11,7 @@
 #include "moisture.h"
 #include "leds.h"
 #include "nvs_flash.h"
+#include "pump.h"
 
 static const char *TAG = "canopy";
 
@@ -34,6 +35,8 @@ static void init_nvs(void)
 
 void app_main(void)
 {
+    /* First: drive PUMP_EN low before anything else (FW ADR-007). */
+    ESP_ERROR_CHECK(pump_init());
     ESP_LOGI(TAG, "Canopy %s starting", esp_app_get_description()->version);
 
     init_nvs();

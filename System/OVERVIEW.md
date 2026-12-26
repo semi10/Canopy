@@ -51,7 +51,7 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
   - Above critical: watering OK.
   - Still at or below critical: **fault**.
 - **Waterings per day:** Host setting, default 1, firmware ceiling 4. This is only a ceiling; it never causes watering by itself.
-- **Pump run time cap:** 60 s to start with. Semion measures the pump's flow during bring-up, and the cap is then fixed from that.
+- **Pump run time cap:** 60 s per run. The pump moves 10 ml/s, so at most 600 ml a run; the pump run time set from the Host picks the actual amount.
 
 ### Fault
 - Raised when the check sample after a watering is still at or below critical.

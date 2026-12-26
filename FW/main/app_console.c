@@ -82,5 +82,6 @@ esp_err_t app_console_start(void)
     ESP_RETURN_ON_ERROR(cmd_led_register(), TAG, "led commands");
     ESP_RETURN_ON_ERROR(cmd_ir_register(), TAG, "ir commands");
     ESP_RETURN_ON_ERROR(cmd_moisture_register(), TAG, "moisture commands");
+    ESP_RETURN_ON_ERROR(cmd_pump_register(), TAG, "pump commands");
     return esp_console_start_repl(repl);
 }

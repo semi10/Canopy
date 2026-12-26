@@ -146,3 +146,27 @@ A short press (fault acknowledge) therefore acts about 0.4 s after release. Time
 - **ADC counts (0 to 4095)**: rejected. Tied to one chip and harder to compare with a measurement.
 
 **Consequences**: Measured on the U101 (2026-12-21): 1786 mV in dry air, 1354 mV in water, so higher means drier and the two-point conversion must not assume dry < wet. The span of about 430 mV is several hundred ADC steps, plenty for whole percent. 12 dB leaves the most headroom above the 1.79 V dry end; the exact range per attenuation is in the ESP32-C6 datasheet (ADC Characteristics), and task 1.1 checks the readings against a multimeter.
+
+---
+
+## ADR-007: Pump safety layers
+
+**Date**: 2026-12-26
+**Status**: Accepted
+
+**Context**: A pump that keeps running floods the office. It must stop even if the code that started it, a timer or the whole firmware fails. The pump runs from the Watering Unit's PUMP_EN (GPIO2, active high).
+
+**Decision**: Five independent layers, each enough on its own to stop the pump:
+1. **Hardware:** the Watering Unit's 10 kΩ pull-down holds PUMP_EN low whenever GPIO2 is not driven: during reset, in the ROM bootloader, while flashing and before `app_main`. Task 1.4 confirms this.
+2. **Off first:** `pump_init()` is the first call in `app_main` and drives GPIO2 low (level set before the pin becomes an output). `esp_restart()` drives it low again through a shutdown handler.
+3. **Hard cap in the module:** `pump_run()` refuses anything outside 1 to `PUMP_MAX_S` (60 s, System ADR-007) and has no "on" without a time. Callers (console, watering logic, BLE) cannot get around it.
+4. **Two stops:** a one-shot `esp_timer` stops the pump on time; a separate guard task checks every 0.5 s and stops it if it is still on 1 s after the planned stop.
+5. **Watchdog reset:** the guard task is watched by the task watchdog, and the watchdog now panics (`CONFIG_ESP_TASK_WDT_PANIC=y`). A hung guard or a starved idle task resets the chip within 5 s, and the reset drops back to layer 1.
+
+**Reasoning**: Each layer covers a different failure: a caller bug (3), a lost timer (4), a hung or starved firmware (5), a crash or reset (1). The guard costs one small task and needs no hardware timer.
+
+**Alternatives considered**:
+- **Timer only**: rejected. A stuck `esp_timer` task would leave the pump on.
+- **A dedicated hardware timer driving the pin**: not needed. The watchdog reset plus the pull-down gives the same end result with less code.
+
+**Consequences**: A watchdog timeout is now a reboot rather than a log line, so long blocking work must not starve the idle task. Task 1.5 measured 10 ml/s, so the 60 s cap allows at most 600 ml a run; it stays at 60 s.
