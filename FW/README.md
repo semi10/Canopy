@@ -78,11 +78,13 @@ Button gestures are logged as `I (…) canopy: Button: short press` (or `2 s hol
 After a crash the C6 stores a core dump and reboots; `coredump` on the console confirms it. To decode it, leave the monitor and run `idf.py -p $CANOPY_PORT coredump-info` with the same build (it needs the matching `build/canopy.elf`).
 
 ## PC unit tests
-The pure-logic modules (button gestures, LED gradient; later the watering logic and the log) are tested on the PC with Unity from the ESP-IDF tree ([ADR-005](DECISIONS.md)). Needs only `cmake`, `ninja` and `gcc`; ESP-IDF does not have to be activated.
+The pure-logic modules (button gestures, LED gradient, IR codec, moisture filter; later the watering logic and the log) are tested on the PC with Unity from the ESP-IDF tree ([ADR-005](DECISIONS.md)). Needs only `cmake`, `ninja` and `gcc`; ESP-IDF does not have to be activated.
 ```sh
 FW/test/host/run      # builds with -Werror and sanitizers, runs ctest
 ```
 In VS Code: Terminal > Run Task > *FW: PC tests*.
+
+**CI:** on every PR that touches `FW/`, and on pushes to `main`, GitHub Actions runs these tests and builds the firmware inside Espressif's `espressif/idf:v6.1.1` image (`.github/workflows/fw.yml`).
 
 ## Layout
 | Path | Contents |
