@@ -105,7 +105,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 
 ## ADR-007: Watering safety rules
 
-**Date**: 2026-12-19, amended 2026-12-22 and 2026-12-26 (twice)
+**Date**: 2026-12-19, amended 2026-12-22 and 2026-12-26 (three times)
 **Status**: Accepted
 
 **Decision**:
@@ -115,8 +115,9 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 - The switch, the calibration rule and the 55 % default were added on 2026-12-22 (Semion's call). Originally the critical level also had to be set from the Host, and there was no switch.
 - Check sample after a configurable soak delay (default 15 min). If still at or below critical, raise a fault, which blocks automatic watering.
 - Waterings per day: Host setting, default 1, firmware ceiling 4. This is only a ceiling.
-- Pump run time: 60 s cap per run. The pump measured 10 ml/s (300 ml in 30 s, 2026-12-26), so a run moves at most 600 ml; the cap stays at 60 s (Semion's call).
-- **Watering amount in ml** (amended 2026-12-26, Semion's call): the user sets how much water a run gives, not how long it lasts. A **flow rate** setting (ml/s, default 10, the bench measurement) converts it to a run time on the C6, so every client and the button work in ml without their own conversion. The flow rate changes with lift height, tubing and tank level, so the Host offers a flow calibration (run the pump for a fixed time, enter the ml measured). The 60 s cap stays in seconds and is enforced by the pump module, so a wrong flow rate can never lengthen a run; the Host shows the largest amount the cap allows (flow rate × 60 s).
+- **Limits per run** (amended 2026-12-26, Semion's call): the watering amount is at most **500 ml**, checked by the settings; the pump module stops any run after **75 s** whatever the settings say (500 ml at the measured 10 ml/s takes 50 s; 75 s covers 500 ml down to 6.7 ml/s). A settings change that breaks either limit is refused with the reason, so stored settings always fit together.
+  *Alternatives considered: 60 s cap (the original, replaced); 2 L, a bottle's worth (too much for a pot in one run).*
+- **Watering amount in ml** (amended 2026-12-26, Semion's call): the user sets how much water a run gives, not how long it lasts. A **flow rate** setting (ml/s, default 10, the bench measurement) converts it to a run time on the C6, so every client and the button work in ml without their own conversion. The flow rate changes with lift height, tubing and tank level, so the Host offers a flow calibration (run the pump for a fixed time, enter the ml measured). The 75 s backstop is in the pump module, which cannot measure ml, so a wrong flow rate can never lengthen a run past it; the Host shows the largest amount allowed (500 ml, or flow rate × 75 s if smaller).
 - Manual watering is allowed during a fault.
 
 **Reasoning**: The fault rule covers an empty tank or a sensor pulled out of the soil. The caps keep a bad setting or a sensor failure from flooding the office. The watering amount has no safe default, so it stays the setting that arms automatic watering; a sensible critical default saves a step during setup. The Off-by-default switch means a fresh or erased C6 never waters on its own until someone turns it on deliberately; it does not affect manual watering.
@@ -166,6 +167,43 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 - The supply must be a regulated 5 V: the LDO and the TVS on the 5 V rail are not rated for 9 or 12 V.
 - The pump's return current still flows in the Watering Unit's GND wire, so its ground sits slightly above the C6's while pumping and the moisture reading shifts (+18 mV measured on the bench). Moisture is never sampled while the pump runs (Phase 3).
 - To force download mode, hold the button while powering up, whichever supply is used.
+
+---
+
+## ADR-010: Settings, calibration and sampling rules
+
+**Date**: 2026-12-26
+**Status**: Accepted (Phase 2 brainstorm, each point Semion's call)
+
+**Context**: Phase 2 stores the settings and the calibration on the C6 and turns readings into %. The Host (Phase 5 and 7) shows and edits them, so both sides need the same ranges, refusal rules and states.
+
+**Decision**:
+- **Ranges and defaults.** A value outside its range is refused when set and falls back to its default when loaded.
+
+  | Setting | Range | Default |
+  |---|---|---|
+  | Automatic watering | on/off | off (ADR-007) |
+  | Critical level | 5-95 % | 55 % |
+  | Watering amount | 1-500 ml, and amount ÷ flow rate ≤ 75 s | unset (blocks automatic watering) |
+  | Flow rate | 1.0-50.0 ml/s in 0.1 steps | 10.0 ml/s |
+  | Soak delay | 1-120 min | 15 min |
+  | Waterings per day | 1-4 | 1 |
+  | Calibration dry / wet | 100-3100 mV each | unset (blocks automatic watering) |
+
+- **Calibration point:** the average of 10 samples taken 1 s apart (each sample is already a trimmed mean of 32 ADC reads). Refused, with the reason, if the samples spread more than 20 mV, if the pump is running, or if dry does not read at least 100 mV above wet (the U101 reads higher when drier). Either point can be redone at any time; % exists only when both are set and pass. % is clamped to 0-100.
+- **Sampling:** every minute for the RGB LED and the Status %, every hour for the log and the watering decision. No sample while the pump runs; a due one waits until 2 s after it stops.
+- **No valid %** (not calibrated, or a reading outside 100-3100 mV): the RGB LED shows steady dim white, Status says why, and automatic watering is blocked. The fault blink takes priority.
+- **NVS erase at boot** (format change, or NVS full or corrupted): erase and carry on with the defaults, and raise a *settings reset* flag in Status and the log so the Host can prompt to re-send the settings and recalibrate. Bonds are lost too, so clients pair again.
+
+**Reasoning**: Ranges catch typing mistakes (0 % or 100 % critical, a flow rate a hundred times off). Refusing a change keeps the stored settings meaning what they say, rather than silently watering less. Averaging over 10 s and the spread check catch a sensor that is still settling or being moved. Minute samples cost 0.32 s of ADC time and keep the LED current after a watering, while hourly logging and decisions keep the watering behaviour as planned. White is outside the gradient and is not a blink, so it reads as "waiting for setup" rather than "broken". After an erase, automatic watering is Off, so carrying on is safe, and the device stays reachable from the Host.
+
+**Alternatives considered**:
+- **Accept an amount the time limit cannot deliver and cap the run**: rejected. The plant would quietly get less water than set.
+- **Hourly sampling only**: rejected. The LED and Status would lag by up to an hour.
+- **LED off, or a slow blue/purple pulse, before calibration**: rejected. Off looks like no power; a pulse looks like a fault.
+- **Don't erase NVS; run on RAM defaults and blink an error**: rejected. The C6 could not be controlled from the Host until someone erased it over USB.
+
+**Consequences**: PROTOCOL.md v1 (Phase 5) carries these ranges, the refusal reasons, the *settings reset* flag and the "no valid %" reasons in Status.
 
 ---
 

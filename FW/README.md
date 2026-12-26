@@ -69,7 +69,7 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `moisture` | One moisture reading in calibrated mV (higher is drier): trimmed mean of 32 samples over about 320 ms, with their min and max |
 | `moisture watch <s>` | One reading a second for 1-600 s |
 | `pump` | Pump state: off, or on with elapsed and planned ms |
-| `pump <seconds>` | Run the pump for 1-60 s; it stops by itself ([ADR-007](DECISIONS.md)) |
+| `pump <seconds>` | Run the pump for 1-60 s; it stops by itself ([ADR-007](DECISIONS.md)). The limit becomes 75 s in task 2.2 |
 | `pump stop` | Stop the pump now |
 | `restart` | Reboot |
 

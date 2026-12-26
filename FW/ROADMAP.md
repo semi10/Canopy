@@ -30,9 +30,9 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 **Done when**: each peripheral works from a console command; the pump flow is measured.
 
 ## Phase 2: Moisture model and settings
-- [ ] 2.1 Settings in NVS: automatic watering on/off (default off, System ADR-007), critical % (default 55), watering amount in ml (no default: unset means no automatic watering), flow rate in ml/s (default 10), soak delay, waterings per day, calibration dry/wet. Decide what boot does when NVS needs an erase (format change): today it erases silently, losing settings and bonds
-- [ ] 2.2 Two-point calibration capture (dry/wet) and the raw-to-% conversion; the ml-to-run-time conversion (amount ÷ flow rate, never above the 60 s cap), with PC unit tests. The pump takes milliseconds (`pump_run_ms()`, cap 60 000 ms kept in the pump module) so amounts are not rounded to 10 ml steps; the cap constant moves to a header with no ESP-IDF includes so the pure conversion and its tests can use it (Phase 1 review)
-- [ ] 2.3 RGB gradient driven by the current %
+- [ ] 2.1 Settings in NVS, one key per setting (FW ADR-008), with the ranges, defaults and refusals of System ADR-010; console `settings`, `set <key> <value>`. When NVS must be erased at boot: erase, carry on, raise the *settings reset* flag (System ADR-010)
+- [ ] 2.2 Two-point calibration capture (dry/wet: 10 samples 1 s apart, spread ≤ 20 mV, not while pumping, dry ≥ wet + 100 mV; console `calibrate dry|wet`) and the raw-to-% conversion (clamped 0-100, System ADR-010); the ml-to-run-time conversion (amount ÷ flow rate; refuse above 500 ml or 75 s), with PC unit tests. The pump takes milliseconds (`pump_run_ms()`, cap 75 000 ms kept in the pump module, System ADR-007) so amounts are not rounded to 10 ml steps; the cap constant moves to a header with no ESP-IDF includes so the pure conversion and its tests can use it (Phase 1 review)
+- [ ] 2.3 Sample every minute (skipped while the pump runs) and drive the RGB gradient from the %; steady dim white when there is no valid % (not calibrated, or outside 100-3100 mV) (System ADR-010)
 - [ ] 2.4 Calibrate with the real pot (Semion)
 - [ ] 2.5 FW CI: a GitHub Actions Linux job that runs the PC tests (`FW/test/host`) and builds the firmware in the `espressif/idf:v6.1.1` image on every PR (Phase 1 review)
 
@@ -78,8 +78,8 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 | Phase | Status | Started | Completed |
 |-------|--------|---------|-----------|
 | 0. Setup | Done | 2026-12-19 | 2026-12-19 |
-| 1. Bring-up | Done (review done, PR open) | 2026-12-21 | 2026-12-26 |
-| 2. Moisture model | Not started | | |
+| 1. Bring-up | Done | 2026-12-21 | 2026-12-26 |
+| 2. Moisture model | In progress | 2026-12-26 | |
 | 3. Watering logic | Not started | | |
 | 4. Log and time | Not started | | |
 | 5. BLE | Not started | | |
