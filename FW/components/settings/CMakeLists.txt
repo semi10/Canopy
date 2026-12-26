@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "settings_rules.c"
+    SRCS "settings.c" "settings_rules.c"
     INCLUDE_DIRS "include"
-    PRIV_REQUIRES moisture pump
+    PRIV_REQUIRES moisture pump nvs_flash
 )

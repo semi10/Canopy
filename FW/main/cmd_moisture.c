@@ -1,4 +1,4 @@
-/* Moisture commands (FW task 1.1): averaged sensor voltage in mV. */
+/* Moisture commands (FW tasks 1.1, 2.2): averaged sensor voltage in mV, and % once calibrated. */
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +10,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "moisture.h"
+#include "moisture_cal.h"
+#include "settings.h"
 
 static const char *TAG = "cmd_moisture";
 
@@ -21,6 +23,19 @@ static bool print_reading(void)
     if (moisture_read(&r) != ESP_OK) {
         printf("read failed\n");
         return false;
+    }
+    uint8_t pct;
+    switch (moisture_percent(r.mv, settings_value(SETTING_CAL_DRY_MV),
+                             settings_value(SETTING_CAL_WET_MV), &pct)) {
+    case MOISTURE_PCT_OK:
+        printf("%3u %%  ", pct);
+        break;
+    case MOISTURE_PCT_NOT_CALIBRATED:
+        printf("not calibrated  ");
+        break;
+    case MOISTURE_PCT_OUT_OF_RANGE:
+        printf("out of range  ");
+        break;
     }
     printf("%u mV  (min %u, max %u of %d samples)\n", r.mv, r.min_mv, r.max_mv, MOISTURE_SAMPLES);
     return true;
@@ -46,7 +61,7 @@ static int cmd_moisture(int argc, char **argv)
         }
     }
     printf("usage:\n"
-           "  moisture                one averaged reading in mV (higher is drier)\n"
+           "  moisture                one averaged reading: %% once calibrated, and mV (higher is drier)\n"
            "  moisture watch <s>      one reading a second for 1-%d s\n", WATCH_MAX_S);
     return 1;
 }
@@ -54,7 +69,7 @@ static int cmd_moisture(int argc, char **argv)
 esp_err_t cmd_moisture_register(void)
 {
     static const esp_console_cmd_t cmd = {
-        .command = "moisture", .help = "Read the moisture sensor in mV; `moisture watch <s>` repeats once a second",
+        .command = "moisture", .help = "Read the moisture sensor: % (once calibrated) and mV; `moisture watch <s>` repeats once a second",
         .hint = "[watch <s>]", .func = cmd_moisture,
     };
     ESP_RETURN_ON_ERROR(esp_console_cmd_register(&cmd), TAG, "register moisture");
