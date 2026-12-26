@@ -31,19 +31,20 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 
 ## Phase 2: Moisture model and settings
 - [ ] 2.1 Settings in NVS: automatic watering on/off (default off, System ADR-007), critical % (default 55), watering amount in ml (no default: unset means no automatic watering), flow rate in ml/s (default 10), soak delay, waterings per day, calibration dry/wet. Decide what boot does when NVS needs an erase (format change): today it erases silently, losing settings and bonds
-- [ ] 2.2 Two-point calibration capture (dry/wet) and the raw-to-% conversion; the ml-to-run-time conversion (amount ÷ flow rate, never above the 60 s cap), with PC unit tests
+- [ ] 2.2 Two-point calibration capture (dry/wet) and the raw-to-% conversion; the ml-to-run-time conversion (amount ÷ flow rate, never above the 60 s cap), with PC unit tests. The pump takes milliseconds (`pump_run_ms()`, cap 60 000 ms kept in the pump module) so amounts are not rounded to 10 ml steps; the cap constant moves to a header with no ESP-IDF includes so the pure conversion and its tests can use it (Phase 1 review)
 - [ ] 2.3 RGB gradient driven by the current %
 - [ ] 2.4 Calibrate with the real pot (Semion)
+- [ ] 2.5 FW CI: a GitHub Actions Linux job that runs the PC tests (`FW/test/host`) and builds the firmware in the `espressif/idf:v6.1.1` image on every PR (Phase 1 review)
 
 **Done when**: settings survive a reboot and the RGB LED follows the soil.
 
 ## Phase 3: Watering logic
-- [ ] 3.1 Brainstorm: state machine states and transitions (hourly sample, water, soak, check, fault, acknowledge, manual, daily limit)
+- [ ] 3.1 Brainstorm: state machine states and transitions (hourly sample, water, soak, check, fault, acknowledge, manual, daily limit). From the Phase 1 review: one app task with an event queue receives every input (button, BLE, timers, console) and is the only caller of the pump, LEDs and log (record as an FW ADR); the pump reports the end of a run with its reason (time up, stopped, guard) through an on-stop callback; a sample due while the pump runs waits until it stops plus 2 s (the reading shifts up to +19 mV while pumping, task 1.3)
 - [ ] 3.2 Decide: what happens when the daily limit is reached while still at or below critical
 - [ ] 3.3 Automatic watering runs only with the switch On, the watering amount set and both calibration points set (System ADR-007); each missing condition is reported in Status
 - [ ] 3.4 Implement as a pure-logic module with no hardware calls
 - [ ] 3.5 Host-side unit tests for every transition
-- [ ] 3.6 Wire it to hardware; button gestures (acknowledge, manual water)
+- [ ] 3.6 Wire it to hardware; button gestures (acknowledge, manual water). A console `water` command goes through the app task like the button and BLE; `pump` stays a raw debug command that bypasses the logic (no log record, no daily count) and the README says so. A debug command cancels the stop timer mid-run, and the analyzer confirms the guard stops the pump about 1 s late (Phase 1 review)
 - [ ] 3.7 Real dry-pot test (Semion)
 
 **Done when**: unit tests cover every transition and the real test passes.
@@ -77,7 +78,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 | Phase | Status | Started | Completed |
 |-------|--------|---------|-----------|
 | 0. Setup | Done | 2026-12-19 | 2026-12-19 |
-| 1. Bring-up | In progress | 2026-12-21 | |
+| 1. Bring-up | Done (review done, PR open) | 2026-12-21 | 2026-12-26 |
 | 2. Moisture model | Not started | | |
 | 3. Watering logic | Not started | | |
 | 4. Log and time | Not started | | |
