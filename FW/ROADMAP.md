@@ -30,11 +30,11 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 **Done when**: each peripheral works from a console command; the pump flow is measured.
 
 ## Phase 2: Moisture model and settings
-- [ ] 2.1 Settings in NVS: automatic watering on/off (default off, System ADR-007), critical % (default 55), watering amount in ml (no default: unset means no automatic watering), flow rate in ml/s (default 10), soak delay, waterings per day, calibration dry/wet. Decide what boot does when NVS needs an erase (format change): today it erases silently, losing settings and bonds
-- [ ] 2.2 Two-point calibration capture (dry/wet) and the raw-to-% conversion; the ml-to-run-time conversion (amount ÷ flow rate, never above the 60 s cap), with PC unit tests. The pump takes milliseconds (`pump_run_ms()`, cap 60 000 ms kept in the pump module) so amounts are not rounded to 10 ml steps; the cap constant moves to a header with no ESP-IDF includes so the pure conversion and its tests can use it (Phase 1 review)
-- [ ] 2.3 RGB gradient driven by the current %
-- [ ] 2.4 Calibrate with the real pot (Semion)
-- [ ] 2.5 FW CI: a GitHub Actions Linux job that runs the PC tests (`FW/test/host`) and builds the firmware in the `espressif/idf:v6.1.1` image on every PR (Phase 1 review)
+- [x] 2.1 Settings in NVS, one key per setting (FW ADR-008), with the ranges, defaults and refusals of System ADR-010; console `settings`, `set <key> <value>`. When NVS must be erased at boot: erase, carry on, raise the *settings reset* flag (System ADR-010). Done 2026-12-26 on the board: refusals give their reasons (crit 99 %, 600 ml, 400 ml at 5.0 ml/s needs 80.0 s, a flow rate too low for the stored amount, wet not 100 mV below dry); accepted values survive `restart`; an NVS image with no free page is erased at boot, the defaults load and the flag is raised, stays raised across a reboot, and `settings ack` clears it for good
+- [x] 2.2 Two-point calibration capture (dry/wet: 10 samples 1 s apart, spread ≤ 20 mV, not while pumping, dry ≥ wet + 100 mV; console `calibrate dry|wet`) and the raw-to-% conversion (clamped 0-100, System ADR-010); the ml-to-run-time conversion (amount ÷ flow rate; refuse above 500 ml or 75 s), with PC unit tests. The pump takes milliseconds (`pump_run_ms()`, cap 75 000 ms kept in the pump module, System ADR-007) so amounts are not rounded to 10 ml steps; the cap constant moves to a header with no ESP-IDF includes so the pure conversion and its tests can use it (Phase 1 review). Done 2026-12-26: 6 PC test suites pass; on the board dry 1776 mV (spread 4 mV) in air and wet 1333 mV (spread 3 mV) in water, then `moisture` reads 100 % in water and 0 % in air; `calibrate` is refused while the pump runs and when the point breaks the 100 mV order; `pump 5` holds PUMP_EN for 5.0015 s on the analyzer, `pump 75` is accepted and `pump 76` refused
+- [x] 2.3 Sample every minute (skipped while the pump runs) and drive the RGB gradient from the %; steady dim white when there is no valid % (not calibrated, or outside 100-3100 mV) (System ADR-010). Done 2026-12-26 (`main/sampler.c`, dim white = 16/255 per channel, Semion's check): readings 60 s apart; with the sensor dipped in water between two readings the LED went from red (0 %, 1776 mV) to green (100 %, 1332 mV) at the next one, about 40 s later; dim white when not calibrated and when the unpowered sensor reads 8 mV (out of range); a reading due during a pump run waited until 2.1 s after `pump stop`; a successful `set` or `calibrate` triggers a reading at once; `led` debug commands keep the LED through a reading until `led auto`; the sampler task has 2336 B of stack left
+- [x] 2.4 Calibrate with the real pot (Semion): the wet point. Done 2026-12-26: on the air/water scale (1776 / 1333 mV) the pot read 1705 mV a few hours after a thorough watering, and 1645 mV (30 %) once the sensor was pushed in to its line and the soil pressed around it, steady within ±3 mV over 30 readings. So the points are taken in the soil (System ADR-010, amended, Semion's call): wet = 1645 mV (the mean of those 30 readings, spread 5 mV), dry unset until the pot has dried out (task 3.7)
+- [x] 2.5 FW CI: a GitHub Actions Linux job that runs the PC tests (`FW/test/host`) and builds the firmware in the `espressif/idf:v6.1.1` image on every PR (Phase 1 review). Done 2026-12-26 (`.github/workflows/fw.yml`): the first run on PR #3 passed in 2 min 25 s, 4 test suites with gcc 13.3 and sanitizers, app 0xb1990 bytes as on the PC
 
 **Done when**: settings survive a reboot and the RGB LED follows the soil.
 
@@ -45,7 +45,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 - [ ] 3.4 Implement as a pure-logic module with no hardware calls
 - [ ] 3.5 Host-side unit tests for every transition
 - [ ] 3.6 Wire it to hardware; button gestures (acknowledge, manual water). A console `water` command goes through the app task like the button and BLE; `pump` stays a raw debug command that bypasses the logic (no log record, no daily count) and the README says so. A debug command cancels the stop timer mid-run, and the analyzer confirms the guard stops the pump about 1 s late (Phase 1 review)
-- [ ] 3.7 Real dry-pot test (Semion)
+- [ ] 3.7 Real dry-pot test (Semion). First the dry calibration point in the same pot once its soil is truly dry (System ADR-010; refused if it does not read at least 100 mV above the 1645 mV wet point). Then set the critical level from the readings logged as it dried
 
 **Done when**: unit tests cover every transition and the real test passes.
 
@@ -78,8 +78,8 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 | Phase | Status | Started | Completed |
 |-------|--------|---------|-----------|
 | 0. Setup | Done | 2026-12-19 | 2026-12-19 |
-| 1. Bring-up | Done (review done, PR open) | 2026-12-21 | 2026-12-26 |
-| 2. Moisture model | Not started | | |
+| 1. Bring-up | Done | 2026-12-21 | 2026-12-26 |
+| 2. Moisture model | In progress | 2026-12-26 | |
 | 3. Watering logic | Not started | | |
 | 4. Log and time | Not started | | |
 | 5. BLE | Not started | | |

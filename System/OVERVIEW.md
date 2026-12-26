@@ -38,21 +38,23 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 ## Behaviour (firmware)
 
 ### Moisture measurement and calibration
-- The C6 samples the sensor every hour (averaging several ADC reads).
-- Two-point linear calibration: the Host sends **Calibrate dry** and **Calibrate wet** commands, and the C6 stores its own raw reading as 0 % and 100 %.
+- The C6 samples the sensor **every minute** for the RGB LED and the Status %, and **every hour** for the log and the watering decision ([ADR-010](DECISIONS.md)). Each sample averages 32 ADC reads. No sample is taken while the pump runs (the reading shifts up to +19 mV); one that falls due waits until 2 s after it stops.
+- Two-point linear calibration: the Host sends **Calibrate dry** and **Calibrate wet** commands, and the C6 stores its own raw reading as 0 % and 100 %. A point is the average of 10 samples taken 1 s apart, and is refused (with the reason) if they spread more than 20 mV, if the pump is running, or if dry does not read at least 100 mV above wet ([ADR-010](DECISIONS.md)). % is clamped to 0-100.
+- Both points are taken in the pot's own soil, with the sensor in to its line: wet is the soil after a thorough watering, once drained; dry is the same soil when truly dry. Air and water span a much wider range than the pot uses ([ADR-010](DECISIONS.md)).
 - The flash log stores the **raw** reading: the sensor voltage in calibrated millivolts, before conversion to % ([FW ADR-006](../FW/DECISIONS.md)). Calibration changes are logged as events, so the % for any record can be computed with the calibration that was active then.
 - The C6 converts raw to % itself. **Only % goes over Bluetooth.** Raw readings appear only on the USB debug console.
 
 ### Automatic watering
 - **Automatic watering On/Off:** Host setting, stored in NVS, **Off by default** ([ADR-007](DECISIONS.md)). While Off, the C6 still samples, logs and shows moisture, but never starts the pump by itself. Manual watering is not affected.
 - With the switch On, watering happens only when a sample is **at or below the critical level**, the watering amount has been set from the Host, and the sensor is calibrated (both dry and wet points set). Otherwise the pump never runs by itself.
-- **Critical level:** Host setting, default 55 %.
-- After the pump stops, the C6 waits the **soak delay** (Host setting, default 15 min) and takes a check sample.
+- **Critical level:** Host setting, 5-95 %, default 55 %.
+- After the pump stops, the C6 waits the **soak delay** (Host setting, 1-120 min, default 15 min) and takes a check sample.
   - Above critical: watering OK.
   - Still at or below critical: **fault**.
-- **Waterings per day:** Host setting, default 1, firmware ceiling 4. This is only a ceiling; it never causes watering by itself.
-- **Watering amount:** Host setting in ml, no default. The C6 converts it to a run time with the **flow rate** (Host setting, default 10 ml/s as measured on the bench; the Host can calibrate it by running the pump for a fixed time and entering the ml measured).
-- **Pump run time cap:** 60 s per run, whatever the amount and flow rate: at 10 ml/s, at most 600 ml a run.
+- **Waterings per day:** Host setting, 1-4, default 1. This is only a ceiling; it never causes watering by itself.
+- **Watering amount:** Host setting, 1-500 ml, no default. The C6 converts it to a run time with the **flow rate** (Host setting, 1.0-50.0 ml/s in 0.1 steps, default 10 ml/s as measured on the bench; the Host can calibrate it by running the pump for a fixed time and entering the ml measured).
+- **Limits** ([ADR-007](DECISIONS.md)): at most **500 ml** a run, and the pump module stops any run after **75 s** whatever the settings say. A settings change that breaks either (amount above 500 ml, or amount ÷ flow rate above 75 s) is refused with the reason.
+- **Settings reset:** if NVS has to be erased at boot, the C6 erases it and carries on with the defaults (automatic watering Off, no calibration, no bonds) and raises a *settings reset* flag in Status and the log ([ADR-010](DECISIONS.md)).
 
 ### Fault
 - Raised when the check sample after a watering is still at or below critical.
@@ -76,7 +78,7 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 Exact timing and edge cases (debounce, the 400 ms multi-press window, presses beyond three) are in [FW ADR-004](../FW/DECISIONS.md).
 
 ### LEDs
-- **RGB (GPIO20):** colour interpolated from green (100 %) through yellow (80 %) to red (at or below critical). Blinks red at 1 Hz during a fault.
+- **RGB (GPIO20):** colour interpolated from green (100 %) through yellow (80 %) to red (at or below critical). Blinks red at 1 Hz during a fault. **Steady dim white** while there is no valid %: not calibrated, or the sensor reads outside 100-3100 mV (unplugged or faulty). The fault blink takes priority.
 - **Blue (GPIO7):** blinks at 2 Hz during the pairing window, steady on while any device is connected, otherwise off.
 
 ### Log

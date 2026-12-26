@@ -1,0 +1,57 @@
+# FW checks (FW task 2.5): the PC unit tests (FW ADR-005) and a firmware build,
+# both inside Espressif's image for the pinned ESP-IDF version (FW ADR-001).
+name: FW tests and build
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["FW/**", "!FW/**/*.md", ".github/workflows/fw.yml"]
+  push:
+    branches: [main]
+    paths: ["FW/**", "!FW/**/*.md", ".github/workflows/fw.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fw-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fw:
+    runs-on: ubuntu-24.04
+    container:
+      image: espressif/idf:v6.1.1
+      # LeakSanitizer (part of the tests' -fsanitize=address) needs ptrace.
+      options: --cap-add=SYS_PTRACE
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The checkout belongs to another user inside the container; without this,
+      # git refuses it and the build cannot read the version from `git describe`.
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      # The tests build with the PC's gcc and its sanitizers, which the image may lack.
+      - name: Host compiler
+        run: |
+          if ! command -v gcc > /dev/null; then
+            apt-get update -qq && apt-get install -y -qq gcc libc6-dev > /dev/null
+          fi
+          gcc --version | head -1
+
+      # Steps don't run the image's entrypoint, so ESP-IDF is activated here.
+      # Unity comes from $IDF_PATH, as on Semion's PC.
+      - name: PC unit tests
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          FW/test/host/run
+
+      - name: Firmware build
+        working-directory: FW
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          idf.py build

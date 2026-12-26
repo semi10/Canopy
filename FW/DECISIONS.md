@@ -159,7 +159,7 @@ A short press (fault acknowledge) therefore acts about 0.4 s after release. Time
 **Decision**: Five independent layers, each enough on its own to stop the pump:
 1. **Hardware:** the Watering Unit's 10 kΩ pull-down holds PUMP_EN low whenever GPIO2 is not driven: during reset, in the ROM bootloader, while flashing and before `app_main`. Task 1.4 confirms this.
 2. **Off first:** `pump_init()` is the first call in `app_main` and drives GPIO2 low (level set before the pin becomes an output). `esp_restart()` drives it low again through a shutdown handler.
-3. **Hard cap in the module:** `pump_run()` refuses anything outside 1 to `PUMP_MAX_S` (60 s, System ADR-007) and has no "on" without a time. Callers (console, watering logic, BLE) cannot get around it.
+3. **Hard cap in the module:** `pump_run_ms()` refuses anything outside 1 to `PUMP_MAX_MS` (75 000 ms since 2026-12-26, System ADR-007; it was 60 s) and has no "on" without a time. Callers (console, watering logic, BLE) cannot get around it.
 4. **Two stops:** a one-shot `esp_timer` stops the pump on time; a separate guard task checks every 0.5 s and stops it if it is still on 1 s after the planned stop.
 5. **Watchdog reset:** the guard task is watched by the task watchdog, and the watchdog now panics (`CONFIG_ESP_TASK_WDT_PANIC=y`). A hung guard or a starved idle task resets the chip within 5 s, and the reset drops back to layer 1.
 
@@ -169,4 +169,22 @@ A short press (fault acknowledge) therefore acts about 0.4 s after release. Time
 - **Timer only**: rejected. A stuck `esp_timer` task would leave the pump on.
 - **A dedicated hardware timer driving the pin**: not needed. The watchdog reset plus the pull-down gives the same end result with less code.
 
-**Consequences**: A watchdog timeout is now a reboot rather than a log line, so long blocking work must not starve the idle task. Task 1.5 measured 10 ml/s, so the 60 s cap allows at most 600 ml a run; it stays at 60 s.
+**Consequences**: A watchdog timeout is now a reboot rather than a log line, so long blocking work must not starve the idle task. Task 1.5 measured 10 ml/s. Since 2026-12-26 the settings limit a run to 500 ml (50 s at 10 ml/s) and the module's cap is 75 s, which covers 500 ml down to 6.7 ml/s; the module cannot measure ml, so the cap stays in time.
+
+---
+
+## ADR-008: Settings in NVS: one key per setting
+
+**Date**: 2026-12-26
+**Status**: Accepted
+
+**Context**: Task 2.1 stores the settings and calibration points of System ADR-010 in NVS. They must survive firmware updates that add or drop settings.
+
+**Decision**: Each setting has its own NVS key in one namespace (for example `auto_on`, `crit_pct`, `amount_ml`, `flow_dml`, `soak_min`, `per_day`, `cal_dry_mv`, `cal_wet_mv`). At boot every key is loaded and checked against its range; a missing or invalid one falls back to its default and is logged. A change from the Host that sets several values is checked as a whole first, then written key by key.
+
+**Reasoning**: A new setting is a new key that loads its default, and a dropped one is ignored: no format version and no migration code, and the calibration points are never put at risk by a layout change. One bad value falls back alone. Each NVS entry already has its own CRC and is written atomically, which is what a versioned blob would add. NimBLE keeps the bonds in NVS the same way.
+
+**Alternatives considered**:
+- **One struct as a blob with a version and CRC**: rejected. Every layout change needs migration code or loses everything, calibration included, and one CRC failure loses all settings. Its one advantage, all values changing together, is not needed: the settings are independent apart from amount and flow rate, which are checked before writing, and the pump module's 75 s cap holds regardless.
+
+**Consequences**: A power cut between two key writes can leave some old values, each still valid on its own.
