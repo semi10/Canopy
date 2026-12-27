@@ -24,7 +24,7 @@
 | Command | Write | Set time, acknowledge fault, manual watering start/stop, calibrate dry/wet, AC send (full state: power, mode, temperature, fan) |
 | Log | Write (request), Notify (records) | Fetch records by sequence-number range, paged |
 
-## Log record (draft, fixed in FW task 4.1)
+## Log record (fixed in FW task 4.1)
 
 16 bytes, little-endian, the same in flash and over BLE ([ADR-012](DECISIONS.md)):
 
@@ -36,6 +36,37 @@
 | 12 | 1 | type | Sample or event kind |
 | 13 | 1 | flags | Bit 0 *unsynced*; the sample status for samples |
 | 14 | 2 | crc | CRC-16 over bytes 0-13 |
+
+CRC-16/CCITT-FALSE: polynomial 0x1021, initial value 0xFFFF, no reflection, no final XOR (the check value of "123456789" is 0x29B1).
+
+**Types** (the numbers never change; FW `flashlog_type_t`). Bytes 2-3 of *data* hold a u16 where a value is noted.
+
+| Type | Name | data |
+|------|------|------|
+| 1 | Sample (hourly or check reading) | raw mV; the status in flags bits 1-3 |
+| 2 | Boot | reset reason (below) |
+| 3 | Time set (the clock went from unset to set) | seconds since boot at the set; *time* is the clock |
+| 4 | Time jump (a set moved the clock more than 2 s) | correction in seconds, signed (i32) |
+| 5 | Setting changed | byte 0 setting id, bytes 2-3 new value |
+| 6 | Calibration changed | byte 0: 0 dry, 1 wet; bytes 2-3 point in mV (0 = cleared) |
+| 7 | Manual watering start | who |
+| 8 | Manual watering stop | who (C6: it ran its time) |
+| 9 | Automatic watering done (ran its time, the soak starts) | 0 |
+| 10 | Automatic watering stopped early | who |
+| 11 | Daily-limit warning raised | 0 |
+| 12 | Daily-limit warning cleared | 0 |
+| 13 | Fault acknowledged | who |
+| 14 | The pump's guard stopped a run late | 0 |
+| 15 | The pump refused to start | 0 |
+| 16 | Watering state lost, fault raised | 0 |
+| 64 | Log erased (console, tests only) | 0 |
+| 65 | Test record (console `log fill`, tests only) | index |
+
+A fault is raised by a sample with status 6, or by type 16. Setting ids are drafted in Phase 5 with the Settings characteristic.
+
+**Sample status** (flags bits 1-3): 1 no watering needed, 2 watering triggered, 3 automatic watering not ready, 4 daily limit reached, 5 watering OK (check), 6 watering failed, fault raised (check).
+
+**Who**: 0 the C6, 1 button, 2 Host, 3 console, 4 other. **Reset reason**: 0 other, 1 power-on, 2 software, 3 panic, 4 watchdog, 5 brownout, 6 external (reset pin or USB serial).
 
 Records made before the first time set of a boot are dated by the Host from that time set; a boot with none stays undated (ADR-012).
 

@@ -83,6 +83,11 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `water hourly` | Debug: take the hourly reading and the watering decision now (the hourly schedule from boot stays), to test automatic watering without waiting an hour |
 | `ack` | Acknowledge the fault, like a short press |
 | `status` | The latest reading and the next ones, the pump, the fault, the daily-limit warning, the check, the automatic runs in the last 24 hours, every reason automatic watering is not ready, and the last calibration result |
+| `log` / `log <n>` | The newest 20 (or n) records of the flash log, decoded: sequence number, time (UTC, or seconds since boot when unsynced), type and data ([ADR-010](DECISIONS.md)) |
+| `log from <seq> [n]` | n records (default 20) from a sequence number on |
+| `log check` | Walk the whole log: holes in the sequence numbers, test records out of step, and a count by type |
+| `log fill <n>` | Tests only: append n test records, to reach a wrap quickly (the log holds 16 320) |
+| `log erase` | Tests only: erase the log; the sequence numbers go on from where they were |
 | `restart` | Reboot |
 
 Button: a short press acknowledges the fault, a 2 s hold starts manual watering, and any press while the pump runs stops it at once (System ADR-011). The triple press (pairing window) comes in Phase 5. The watering cycle logs under the tag `watering`, the readings under `app`.
@@ -90,7 +95,7 @@ Button: a short press acknowledges the fault, a 2 s hold starts manual watering,
 After a crash the C6 stores a core dump and reboots; `coredump` on the console confirms it. To decode it, leave the monitor and run `idf.py -p $CANOPY_PORT coredump-info` with the same build (it needs the matching `build/canopy.elf`).
 
 ## PC unit tests
-The pure-logic modules (button gestures, LED gradient, IR codec, moisture filter and calibration, settings rules, the watering cycle; later the log) are tested on the PC with Unity from the ESP-IDF tree ([ADR-005](DECISIONS.md)). Needs only `cmake`, `ninja` and `gcc`; ESP-IDF does not have to be activated.
+The pure-logic modules (button gestures, LED gradient, IR codec, moisture filter and calibration, settings rules, the watering cycle, the log record and ring buffer on a simulated NOR flash) are tested on the PC with Unity from the ESP-IDF tree ([ADR-005](DECISIONS.md)). Needs only `cmake`, `ninja` and `gcc`; ESP-IDF does not have to be activated.
 ```sh
 FW/test/host/run      # builds with -Werror and sanitizers, runs ctest
 ```
@@ -109,6 +114,7 @@ In VS Code: Terminal > Run Task > *FW: PC tests*.
 | `components/pump/` | Pump on GPIO2 with a hard 75 s cap (`pump_limits.h`), a timer stop and a watchdog-watched guard task ([ADR-007](DECISIONS.md)) |
 | `components/settings/` | Settings ([ADR-008](DECISIONS.md), System ADR-010); `settings_rules.c` is the pure-logic table of ranges and defaults, the refusal checks and the ml-to-run-time conversion |
 | `components/watering/` | The automatic watering cycle (System ADR-011, [ADR-009](DECISIONS.md)): `watering.c` is the pure-logic state machine (hourly decision, soak and check, fault, daily-limit warning, rolling 24 h limit, manual runs, what survives a reboot); the app task wires it up in task 3.6 |
+| `components/flashlog/` | The flash log on the `log` partition (System ADR-012, [ADR-010](DECISIONS.md)): `flashlog_record.c` (the 16-byte record and its CRC) and `flashlog_ring.c` (the ring buffer over 64 sectors with a header each) are pure and PC-tested; `flashlog.c` is the partition access with a mutex, so any task may append |
 | `components/ble/` | NimBLE: advertising as "Canopy" (Phase 0); GATT service in Phase 5 |
 | `partitions.csv` | Flash layout ([ADR-003](DECISIONS.md)) |
 | `sdkconfig.defaults` | Build configuration; `sdkconfig` is generated and not committed ([ADR-002](DECISIONS.md)) |

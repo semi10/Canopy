@@ -7,6 +7,7 @@
 #include "canopy_ble.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "flashlog.h"
 #include "ir.h"
 #include "moisture.h"
 #include "leds.h"
@@ -24,6 +25,7 @@ void app_main(void)
 
     /* Starts NVS too (erasing it if unusable, System ADR-010): before BLE, which keeps bonds there. */
     ESP_ERROR_CHECK(settings_init());
+    ESP_ERROR_CHECK(flashlog_init()); /* before anything writes a record */
     ESP_ERROR_CHECK(leds_init());
     ESP_ERROR_CHECK(ir_init());
     ESP_ERROR_CHECK(moisture_init());
