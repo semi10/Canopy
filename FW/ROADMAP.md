@@ -40,12 +40,12 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 **Done when**: settings survive a reboot and the RGB LED follows the soil.
 
 ## Phase 3: Watering logic
-- [ ] 3.1 Brainstorm: state machine states and transitions (hourly sample, water, soak, check, fault, acknowledge, manual, daily limit). From the Phase 1 review: one app task with an event queue receives every input (button, BLE, timers, console) and is the only caller of the pump, LEDs and log (record as an FW ADR); the pump reports the end of a run with its reason (time up, stopped, guard) through an on-stop callback; a sample due while the pump runs waits until it stops plus 2 s (the reading shifts up to +19 mV while pumping, task 1.3). From the Phase 2 review: the minute sampler (`main/sampler.c`, task 2.3) becomes a timer event of the app task, which then owns the RGB LED; the 2 s wait uses the pump's on-stop callback in place of polling; the hourly sample joins it. A calibration point (10 readings over about 10 s) runs as a job in the app task, never blocking its caller (the BLE task in Phase 5), and its result is reported through Status
-- [ ] 3.2 Decide: what happens when the daily limit is reached while still at or below critical
+- [x] 3.1 Brainstorm: state machine states and transitions (hourly sample, water, soak, check, fault, acknowledge, manual, daily limit). From the Phase 1 review: one app task with an event queue receives every input (button, BLE, timers, console) and is the only caller of the pump, LEDs and log (record as an FW ADR); the pump reports the end of a run with its reason (time up, stopped, guard) through an on-stop callback; a sample due while the pump runs waits until it stops plus 2 s (the reading shifts up to +19 mV while pumping, task 1.3). From the Phase 2 review: the minute sampler (`main/sampler.c`, task 2.3) becomes a timer event of the app task, which then owns the RGB LED; the 2 s wait uses the pump's on-stop callback in place of polling; the hourly sample joins it. A calibration point (10 readings over about 10 s) runs as a job in the app task, never blocking its caller (the BLE task in Phase 5), and its result is reported through Status. Done 2026-12-27: the behaviour is System ADR-011 (a rolling 24 h limit on automatic runs only, the fault, warning, check due and runs kept across a reboot, the hourly reading from boot, and nine edge-case rules, each Semion's call); the structure is FW ADR-009 (the app task, `components/watering/` with the pure logic and its NVS store, calibration as a job, the pump's on-stop callback, a press while pumping stops the pump)
+- [x] 3.2 Decide: what happens when the daily limit is reached while still at or below critical. Decided 2026-12-27 (System ADR-011, Semion's call): a daily-limit warning that doesn't block (Status flag and Host toast, no red blink); the C6 waters again at the first hourly reading the limit allows; the warning clears at the next automatic watering whose check passes, or on a fault acknowledgement
 - [ ] 3.3 Automatic watering runs only with the switch On, the watering amount set and both calibration points set (System ADR-007); each missing condition is reported in Status
-- [ ] 3.4 Implement as a pure-logic module with no hardware calls
-- [ ] 3.5 Host-side unit tests for every transition
-- [ ] 3.6 Wire it to hardware; button gestures (acknowledge, manual water). A console `water` command goes through the app task like the button and BLE; `pump` stays a raw debug command that bypasses the logic (no log record, no daily count) and the README says so. A debug command cancels the stop timer mid-run, and the analyzer confirms the guard stops the pump about 1 s late (Phase 1 review)
+- [ ] 3.4 Implement as a pure-logic module with no hardware calls (`components/watering/watering.c`, FW ADR-009): every rule of System ADR-011, and the state the store keeps
+- [ ] 3.5 Host-side unit tests for every transition, including reboots (state reloaded, clock set or not), the rolling 24 h limit and the nine edge-case rules
+- [ ] 3.6 Wire it to hardware (FW ADR-009): the app task replaces `main/sampler.c`; the pump's on-stop callback; `GESTURE_PRESS` and the stop on a press while pumping; the watering state store in NVS namespace `watering`; calibration as a job; console `water`, `water stop`, `ack`, `status`; button gestures (acknowledge, manual water). A console `water` command goes through the app task like the button and BLE; `pump` stays a raw debug command that bypasses the logic (no log record, no daily count) and the README says so. A debug command cancels the stop timer mid-run, and the analyzer confirms the guard stops the pump about 1 s late (Phase 1 review)
 - [ ] 3.7 Real dry-pot test (Semion). First the dry calibration point in the same pot once its soil is truly dry (System ADR-010; refused if it does not read at least 100 mV above the 1645 mV wet point). Then set the critical level from the readings logged as it dried
 
 **Done when**: unit tests cover every transition and the real test passes.
@@ -54,7 +54,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 - [ ] 4.1 Record format (time, sequence, raw, type, flags, CRC) and ring buffer over the 256 KB partition
 - [ ] 4.2 Power-loss safety: half-written records are detected and skipped
 - [ ] 4.3 Time handling: Host time set, uptime + *unsynced* flag before sync
-- [ ] 4.4 Event records: watering, fault, acknowledge, settings, calibration, boot, time set
+- [ ] 4.4 Event records: watering, automatic run stopped early (and by whom), daily-limit warning raised and cleared, fault, acknowledge, settings, calibration, boot, time set (System ADR-011)
 - [ ] 4.5 Unit tests for wrap-around and corruption
 
 **Done when**: records survive power cuts and wrap correctly.
@@ -81,7 +81,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 | 0. Setup | Done | 2026-12-19 | 2026-12-19 |
 | 1. Bring-up | Done | 2026-12-21 | 2026-12-26 |
 | 2. Moisture model | Done | 2026-12-26 | 2026-12-26 |
-| 3. Watering logic | Not started | | |
+| 3. Watering logic | In progress | 2026-12-27 | |
 | 4. Log and time | Not started | | |
 | 5. BLE | Not started | | |
 | 6. IR AC | Not started | | |
