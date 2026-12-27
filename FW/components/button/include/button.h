@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include <stdbool.h>
+
 #include "esp_err.h"
 #include "gesture.h"
 
@@ -15,8 +17,12 @@ extern "C" {
 /** Called from the button task for every gesture. Keep it short; don't block. */
 typedef void (*button_cb_t)(gesture_t gesture);
 
+/** Asked every poll (10 ms), from the button task: should a press that starts now be
+ *  swallowed and reported as GESTURE_PRESS (see gesture_update)? May be NULL. */
+typedef bool (*button_swallow_cb_t)(void);
+
 /** Configure GPIO9 and start the button task. Call once. */
-esp_err_t button_start(button_cb_t cb);
+esp_err_t button_start(button_cb_t cb, button_swallow_cb_t swallow);
 
 #ifdef __cplusplus
 }

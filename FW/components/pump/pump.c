@@ -23,25 +23,48 @@ static esp_timer_handle_t s_timer;
 static bool s_running;
 static int64_t s_start_us;
 static int64_t s_deadline_us;
+static pump_on_stop_t s_on_stop;
 
-/* Caller holds s_lock. */
-static void pump_off_locked(const char *why)
+static const char *end_name(pump_end_t end)
+{
+    switch (end) {
+    case PUMP_END_TIME_UP: return "time up";
+    case PUMP_END_STOPPED: return "stopped";
+    case PUMP_END_GUARD:   return "guard";
+    }
+    return "?";
+}
+
+/* Caller holds s_lock. True if a run was on (then the caller reports its end). */
+static bool pump_off_locked(pump_end_t end)
 {
     gpio_set_level(PUMP_GPIO, !PUMP_ON_LEVEL);
     esp_timer_stop(s_timer); /* ESP_ERR_INVALID_STATE when it has already fired: fine */
-    if (s_running) {
-        s_running = false;
-        int64_t ran_ms = (esp_timer_get_time() - s_start_us) / 1000;
-        ESP_LOGI(TAG, "Pump off (%s) after %lld ms", why, ran_ms);
+    if (!s_running) {
+        return false;
+    }
+    s_running = false;
+    int64_t ran_ms = (esp_timer_get_time() - s_start_us) / 1000;
+    ESP_LOGI(TAG, "Pump off (%s) after %lld ms", end_name(end), ran_ms);
+    return true;
+}
+
+/* Take s_lock, stop, release, then report the end outside the lock. */
+static void pump_off(pump_end_t end)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool ended = pump_off_locked(end);
+    pump_on_stop_t cb = s_on_stop;
+    xSemaphoreGive(s_lock);
+    if (ended && cb) {
+        cb(end);
     }
 }
 
 static void on_timer(void *arg)
 {
     (void)arg;
-    xSemaphoreTake(s_lock, portMAX_DELAY);
-    pump_off_locked("time up");
-    xSemaphoreGive(s_lock);
+    pump_off(PUMP_END_TIME_UP);
 }
 
 /* Second, independent stop: if the timer never fires, this does. It is watched
@@ -52,12 +75,17 @@ static void guard_task(void *arg)
     (void)arg;
     ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
     for (;;) {
+        bool ended = false;
         xSemaphoreTake(s_lock, portMAX_DELAY);
         if (s_running && esp_timer_get_time() > s_deadline_us + GUARD_GRACE_US) {
             ESP_LOGE(TAG, "Timer missed the stop: guard stops the pump");
-            pump_off_locked("guard");
+            ended = pump_off_locked(PUMP_END_GUARD);
         }
+        pump_on_stop_t cb = s_on_stop;
         xSemaphoreGive(s_lock);
+        if (ended && cb) {
+            cb(PUMP_END_GUARD); /* outside the lock, like pump_off() */
+        }
         esp_task_wdt_reset();
         vTaskDelay(pdMS_TO_TICKS(GUARD_PERIOD_MS));
     }
@@ -123,8 +151,29 @@ void pump_stop(void)
     if (!s_lock) {
         return;
     }
+    pump_off(PUMP_END_STOPPED);
+}
+
+void pump_set_on_stop(pump_on_stop_t cb)
+{
+    if (!s_lock) {
+        return;
+    }
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    pump_off_locked("stopped");
+    s_on_stop = cb;
+    xSemaphoreGive(s_lock);
+}
+
+void pump_debug_drop_timer(void)
+{
+    if (!s_lock) {
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_running) {
+        esp_timer_stop(s_timer);
+        ESP_LOGW(TAG, "Stop timer cancelled (debug): the guard must stop this run");
+    }
     xSemaphoreGive(s_lock);
 }
 

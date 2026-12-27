@@ -1,6 +1,6 @@
 /*
  * Canopy firmware entry point.
- * Phase 1-2: hardware bring-up from the debug console; minute moisture sampling. Behaviour: System/OVERVIEW.md.
+ * Hardware modules, the app task (watering cycle, FW ADR-009) and the debug console. Behaviour: System/OVERVIEW.md.
  */
 #include "app_console.h"
 #include "button.h"
@@ -11,16 +11,10 @@
 #include "moisture.h"
 #include "leds.h"
 #include "pump.h"
-#include "sampler.h"
+#include "app.h"
 #include "settings.h"
 
 static const char *TAG = "canopy";
-
-/* Bring-up (task 1.6): log each gesture. The watering logic takes over in Phase 3. */
-static void on_gesture(gesture_t g)
-{
-    ESP_LOGI(TAG, "Button: %s", gesture_name(g));
-}
 
 void app_main(void)
 {
@@ -33,8 +27,8 @@ void app_main(void)
     ESP_ERROR_CHECK(leds_init());
     ESP_ERROR_CHECK(ir_init());
     ESP_ERROR_CHECK(moisture_init());
-    ESP_ERROR_CHECK(sampler_start()); /* minute moisture readings drive the RGB LED */
-    ESP_ERROR_CHECK(button_start(on_gesture));
+    ESP_ERROR_CHECK(app_start()); /* the watering cycle, the readings and the RGB LED */
+    ESP_ERROR_CHECK(button_start(app_on_gesture, app_button_swallow));
     ESP_ERROR_CHECK(canopy_ble_start());
 
     /* Log before the REPL starts: its prompt and the terminal probe

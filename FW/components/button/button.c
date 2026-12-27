@@ -14,6 +14,7 @@
 static const char *TAG = "button";
 static TaskHandle_t s_task;
 static button_cb_t s_cb;
+static button_swallow_cb_t s_swallow;
 
 static uint32_t now_ms(void)
 {
@@ -29,7 +30,8 @@ static void button_task(void *arg)
     for (;;) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(POLL_MS));
         bool pressed = gpio_get_level(BUTTON_GPIO) == 0;
-        gesture_t g = gesture_update(&det, pressed, now_ms());
+        bool swallow = s_swallow != NULL && s_swallow();
+        gesture_t g = gesture_update(&det, pressed, now_ms(), swallow);
         if (g != GESTURE_NONE) {
             ESP_LOGD(TAG, "%s", gesture_name(g));
             s_cb(g);
@@ -37,11 +39,12 @@ static void button_task(void *arg)
     }
 }
 
-esp_err_t button_start(button_cb_t cb)
+esp_err_t button_start(button_cb_t cb, button_swallow_cb_t swallow)
 {
     ESP_RETURN_ON_FALSE(cb != NULL, ESP_ERR_INVALID_ARG, TAG, "no callback");
     ESP_RETURN_ON_FALSE(s_task == NULL, ESP_ERR_INVALID_STATE, TAG, "already started");
     s_cb = cb;
+    s_swallow = swallow;
 
     const gpio_config_t in = {
         .pin_bit_mask = 1ULL << BUTTON_GPIO,

@@ -8,12 +8,8 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "freertos/task.h"
-#include "moisture.h"
-#include "moisture_cal.h"
 #include "nvs.h"
 #include "nvs_flash.h"
-#include "pump.h"
 
 static const char *TAG = "settings";
 
@@ -181,50 +177,5 @@ esp_err_t settings_clear_reset_flag(void)
         s_reset_flag = false;
     }
     xSemaphoreGive(s_lock);
-    return err;
-}
-
-esp_err_t settings_calibrate(settings_cal_point_t which, char *msg, size_t msg_len)
-{
-    const char *name = which == SETTINGS_CAL_DRY ? "dry" : "wet";
-    uint16_t mv[MOISTURE_CAL_SAMPLES];
-    TickType_t next = xTaskGetTickCount();
-    for (int i = 0; i < MOISTURE_CAL_SAMPLES; i++) {
-        if (i > 0) {
-            vTaskDelayUntil(&next, pdMS_TO_TICKS(1000));
-        }
-        /* The reading shifts while the pump runs (task 1.3): check before and after. */
-        moisture_reading_t r;
-        if (pump_running(NULL, NULL) || moisture_read(&r) != ESP_OK || pump_running(NULL, NULL)) {
-            bool pumping = pump_running(NULL, NULL);
-            say(msg, msg_len, "%s point not taken: %s", name,
-                pumping ? "the pump is running" : "sensor read failed");
-            return pumping ? ESP_ERR_INVALID_STATE : ESP_FAIL;
-        }
-        mv[i] = r.mv;
-    }
-
-    uint16_t point, spread;
-    switch (moisture_cal_point(mv, MOISTURE_CAL_SAMPLES, &point, &spread)) {
-    case MOISTURE_CAL_OK:
-        break;
-    case MOISTURE_CAL_SPREAD:
-        say(msg, msg_len, "%s point not taken: readings spread %u mV (at most %u); keep the sensor still",
-            name, spread, MOISTURE_CAL_MAX_SPREAD_MV);
-        return ESP_ERR_INVALID_ARG;
-    default:
-        say(msg, msg_len, "%s point not taken: %u mV is outside %u-%u mV; is the sensor connected?",
-            name, point, MOISTURE_VALID_MIN_MV, MOISTURE_VALID_MAX_MV);
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    setting_id_t id = which == SETTINGS_CAL_DRY ? SETTING_CAL_DRY_MV : SETTING_CAL_WET_MV;
-    char why[120];
-    esp_err_t err = settings_set(id, point, why, sizeof why);
-    if (err == ESP_OK) {
-        say(msg, msg_len, "%s point set: %u mV (readings spread %u mV)", name, point, spread);
-    } else {
-        say(msg, msg_len, "%s point (%u mV) not stored: %s", name, point, why);
-    }
     return err;
 }
