@@ -46,27 +46,36 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 
 ### Automatic watering
 - **Automatic watering On/Off:** Host setting, stored in NVS, **Off by default** ([ADR-007](DECISIONS.md)). While Off, the C6 still samples, logs and shows moisture, but never starts the pump by itself. Manual watering is not affected.
-- With the switch On, watering happens only when a sample is **at or below the critical level**, the watering amount has been set from the Host, and the sensor is calibrated (both dry and wet points set). Otherwise the pump never runs by itself.
+- The hourly sample runs every hour from boot, on the C6's uptime: the first decision is one hour after boot, and waterings do not shift the schedule ([ADR-011](DECISIONS.md)).
+- With the switch On, watering happens only when an hourly sample is **at or below the critical level**, the watering amount has been set from the Host, and the sensor is calibrated (both dry and wet points set). Otherwise the pump never runs by itself.
 - **Critical level:** Host setting, 5-95 %, default 55 %.
 - After the pump stops, the C6 waits the **soak delay** (Host setting, 1-120 min, default 15 min) and takes a check sample.
   - Above critical: watering OK.
   - Still at or below critical: **fault**.
-- **Waterings per day:** Host setting, 1-4, default 1. This is only a ceiling; it never causes watering by itself.
+  - No valid % (sensor out of range, or not calibrated): **fault** too ([ADR-011](DECISIONS.md)).
+  - The check uses the critical level in force when it is taken; the run keeps the amount it started with. Switching automatic watering Off during the soak does not cancel the check ([ADR-011](DECISIONS.md)).
+  - An automatic run stopped early (button or Host) still counts toward the daily limit, but no check and no fault follow.
+- **Waterings per day:** Host setting, 1-4, default 1. This is only a ceiling; it never causes watering by itself. It counts automatic runs in any rolling 24 hours, from each run's start; manual waterings don't count ([ADR-011](DECISIONS.md)).
+- **Daily-limit warning:** when an hourly sample would start automatic watering but the limit is used up, the C6 raises a warning in Status and the log, and the Host shows a toast. It does not blink the LED or block anything: the C6 waters again at the first hourly sample the limit allows. It clears at the next automatic watering whose check passes, or when a fault is acknowledged.
+- **Across a reboot or power cut** the C6 keeps the fault, the daily-limit warning, a check still due (taken one soak delay after boot) and the automatic runs of the last 24 hours. Until the Host sets the clock after a boot, every stored run counts as if it had just happened ([ADR-011](DECISIONS.md)).
 - **Watering amount:** Host setting, 1-500 ml, no default. The C6 converts it to a run time with the **flow rate** (Host setting, 1.0-50.0 ml/s in 0.1 steps, default 10 ml/s as measured on the bench; the Host can calibrate it by running the pump for a fixed time and entering the ml measured).
 - **Limits** ([ADR-007](DECISIONS.md)): at most **500 ml** a run, and the pump module stops any run after **75 s** whatever the settings say. A settings change that breaks either (amount above 500 ml, or amount ÷ flow rate above 75 s) is refused with the reason.
 - **Settings reset:** if NVS has to be erased at boot, the C6 erases it and carries on with the defaults (automatic watering Off, no calibration, no bonds) and raises a *settings reset* flag in Status and the log ([ADR-010](DECISIONS.md)). The flag is also raised whenever the settings are found missing (lost, or a new C6).
 
 ### Fault
-- Raised when the check sample after a watering is still at or below critical.
+- Raised when the check sample after an automatic watering is still at or below critical.
 - Sent to the Host immediately, or on the next connection.
 - While active: the RGB LED blinks red at 1 Hz and automatic watering is blocked.
 - Cleared by acknowledging from the Host or a short press of the C6 button.
 - Manual watering is still allowed during a fault. The fault stays raised.
+- Acknowledging while the soil is still dry: automatic watering resumes at the next hourly sample, if the daily limit allows. The failed run counts.
 
 ### Manual watering
 - From the Host: a start command gives the set watering amount; a second command stops it early.
 - From the button: a 2 s hold starts manual watering, and another press stops it.
 - Needs the watering amount to be set; otherwise nothing happens.
+- A start while the pump runs is refused with the reason. The Host's stop command stops any run, manual or automatic.
+- No check and no fault follow a manual watering; it doesn't count toward the daily limit. A manual watering during the soak of an automatic run leaves the check at its time ([ADR-011](DECISIONS.md)).
 
 ### Button
 | Gesture | Action |
@@ -74,6 +83,7 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 | Short press | Acknowledge fault |
 | Hold 2 s | Start manual watering (press again to stop) |
 | Triple press | Open a 1-minute BLE pairing window |
+| Any press while the pump runs | Stop the pump at once, on the press (manual or automatic). The press is not also an acknowledgement or part of a triple press |
 
 Exact timing and edge cases (debounce, the 400 ms multi-press window, presses beyond three) are in [FW ADR-004](../FW/DECISIONS.md).
 
@@ -85,7 +95,7 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 - Append-only ring buffer in its own 256 KB flash partition, about 2 years of data.
 - Fixed-size records: time, sequence number, raw reading, type, flags, CRC.
 - Each sample carries a status flag: *no watering needed*, *watering triggered*, *watering OK*, *watering failed (fault)*.
-- Event records: manual watering start/stop, fault acknowledged (by Host or button), settings changed, calibration changed, boot, time set.
+- Event records: manual watering start/stop, automatic run stopped early (and by whom), daily-limit warning raised and cleared, fault acknowledged (by Host or button), settings changed, calibration changed, boot, time set.
 - Until the clock is synced after a power loss, records carry uptime and an *unsynced* flag. The Host fixes them up using sequence numbers.
 
 ### AC control
@@ -109,7 +119,7 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
   - **Disconnected:** greyed out.
   - **Fault:** red "!".
   - **Tooltip:** exact values, for example "Soil 47 % · AC Cool 24 °C".
-- Windows toast notification on fault only, including a fault found on reconnect.
+- Windows toast notification on a fault and on the daily-limit warning ([ADR-011](DECISIONS.md)), including one found on reconnect. Nothing else toasts.
 - Window: moisture status, fault acknowledge, manual watering start/stop, settings, calibration, AC control panel, and a log viewer with a chart.
 - Sets the C6 clock on every connect.
 - Owns the AC state: stores the last state sent and always sends the full state.

@@ -1,5 +1,5 @@
-/* LED commands (FW tasks 1.7, 1.8). An RGB command takes the LED from the moisture
- * sampler (task 2.3) until `led auto` hands it back. */
+/* LED commands (FW tasks 1.7, 1.8). An RGB command takes the LED from the app task
+ * (moisture and fault, task 3.6) until `led auto` hands it back. */
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,7 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "leds.h"
-#include "sampler.h"
+#include "app.h"
 
 static const char *TAG = "cmd_led";
 
@@ -38,7 +38,7 @@ static int usage(void)
            "  led sweep [critical]         gradient from 100 %% down to 0 %%, %d ms a step\n"
            "  led fault                    red blinking at 1 Hz\n"
            "  led white                    steady dim white (no valid %%)\n"
-           "  led auto                     RGB back to the moisture sampler\n"
+           "  led auto                     RGB back to the app (moisture, fault)\n"
            "Every RGB command but `auto` keeps the RGB LED until `led auto`.\n",
            DEFAULT_CRITICAL, SWEEP_STEP_MS);
     return 1;
@@ -65,7 +65,7 @@ static int cmd_led(int argc, char **argv)
     }
 
     if (strcmp(sub, "auto") == 0 && argc == 2) {
-        sampler_led_manual(false);
+        app_led_manual(false);
         return 0;
     }
     /* From here on every command drives the RGB LED by hand. */
@@ -73,7 +73,7 @@ static int cmd_led(int argc, char **argv)
                    strcmp(sub, "sweep") == 0 || strcmp(sub, "fault") == 0 ||
                    strcmp(sub, "white") == 0;
     if (rgb_cmd) {
-        sampler_led_manual(true);
+        app_led_manual(true);
     }
 
     if (strcmp(sub, "white") == 0 && argc == 2) {

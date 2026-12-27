@@ -21,11 +21,13 @@ static gesture_detector_t det;
 static uint32_t now;
 static event_t events[MAX_EVENTS];
 static int n_events;
+static bool swallow; /* the pump is running */
 
 static void start_at(uint32_t t)
 {
     now = t;
     n_events = 0;
+    swallow = false;
     gesture_init(&det, now);
 }
 
@@ -37,7 +39,7 @@ static void hold_pin(bool pressed, uint32_t ms)
 {
     for (uint32_t t = 0; t < ms; t += POLL) {
         now += POLL;
-        gesture_t g = gesture_update(&det, pressed, now);
+        gesture_t g = gesture_update(&det, pressed, now, swallow);
         if (g != GESTURE_NONE) {
             TEST_ASSERT_LESS_THAN_INT_MESSAGE(MAX_EVENTS, n_events, "too many events");
             events[n_events++] = (event_t){ g, now };
@@ -236,6 +238,65 @@ static void test_idle_reports_nothing(void)
     expect_events(0);
 }
 
+/* ---- a press while the pump runs (System ADR-011, rule 2) ---- */
+
+static void test_press_while_pumping_is_reported_at_once(void)
+{
+    swallow = true;
+    press(GESTURE_HOLD_MS + 500); /* held past 2 s: still no hold */
+    expect_events(1);
+    TEST_ASSERT_EQUAL(GESTURE_PRESS, events[0].g);
+    TEST_ASSERT_EQUAL_UINT32(1000 + POLL + GESTURE_DEBOUNCE_MS, events[0].at); /* no 400 ms wait */
+    swallow = false; /* the pump has stopped */
+    release(1000);
+    expect_events(1); /* no short press on release */
+}
+
+static void test_stop_press_is_no_part_of_a_triple(void)
+{
+    press(100); release(100);
+    press(100); release(100);
+    swallow = true;
+    press(100);
+    swallow = false;
+    release(1000);
+    expect_events(1);
+    TEST_ASSERT_EQUAL(GESTURE_PRESS, events[0].g);
+}
+
+static void test_presses_right_after_a_stop_are_ignored(void)
+{
+    swallow = true;
+    press(100);
+    swallow = false;
+    release(100);
+    press(100); release(100); /* within 400 ms: ignored, like after a triple */
+    press(100); release(1000);
+    expect_events(1);
+    press(100); release(1000); /* after a pause: a normal short press */
+    expect_events(2);
+    TEST_ASSERT_EQUAL(GESTURE_SHORT, events[1].g);
+}
+
+static void test_swallow_counts_only_when_a_press_starts(void)
+{
+    swallow = true;
+    release(500); /* released all along: nothing */
+    expect_events(0);
+    press(100); /* starts while swallowing */
+    swallow = false;
+    release(1000);
+    expect_events(1);
+    TEST_ASSERT_EQUAL(GESTURE_PRESS, events[0].g);
+
+    start_at(1000);
+    press(100); /* starts normally */
+    swallow = true; /* the pump starts meanwhile: this press is still a short press */
+    release(1000);
+    expect_events(1);
+    TEST_ASSERT_EQUAL(GESTURE_SHORT, events[0].g);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -255,5 +316,9 @@ int main(void)
     RUN_TEST(test_press_after_hold_starts_fresh);
     RUN_TEST(test_clock_wrap);
     RUN_TEST(test_idle_reports_nothing);
+    RUN_TEST(test_press_while_pumping_is_reported_at_once);
+    RUN_TEST(test_stop_press_is_no_part_of_a_triple);
+    RUN_TEST(test_presses_right_after_a_stop_are_ignored);
+    RUN_TEST(test_swallow_counts_only_when_a_press_starts);
     return UNITY_END();
 }

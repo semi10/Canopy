@@ -54,3 +54,9 @@ canopy_test(test_settings_rules test_settings_rules.c ${FW}/components/settings/
             ${FW}/components/moisture/moisture_cal.c)
 target_include_directories(test_settings_rules PRIVATE ${FW}/components/settings/include
                            ${FW}/components/moisture/include ${FW}/components/pump/include)
+
+canopy_test(test_watering test_watering.c ${FW}/components/watering/watering.c
+            ${FW}/components/settings/settings_rules.c ${FW}/components/moisture/moisture_cal.c)
+target_include_directories(test_watering PRIVATE ${FW}/components/watering/include
+                           ${FW}/components/settings/include ${FW}/components/moisture/include
+                           ${FW}/components/pump/include)

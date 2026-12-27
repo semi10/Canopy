@@ -65,27 +65,32 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `led sweep [critical]` | Runs the gradient (critical default 55) from 100 % down to 0 % in 5 % steps, 0.3 s each |
 | `led fault` | RGB red blinking at 1 Hz |
 | `led white` | RGB steady dim white, as shown while there is no valid % |
-| `led auto` | Give the RGB LED back to the moisture sampler. Every other RGB command above keeps the LED until then |
+| `led auto` | Give the RGB LED back to the app task (moisture gradient, dim white, fault blink). Every other RGB command above keeps the LED until then |
 | `ir nec <addr> <cmd>` | IR test frame in the NEC format (address and command 0-255, `0x..` accepted), 38 kHz carrier |
 | `ir burst <ms>` | Continuous 38 kHz carrier for 1-1000 ms |
 | `moisture` | One moisture reading: % once calibrated (or *not calibrated* / *out of range*), and calibrated mV (higher is drier): trimmed mean of 32 samples over about 320 ms, with their min and max |
 | `moisture watch <s>` | One reading a second for 1-600 s |
-| `moisture last` | The minute sampler's latest reading (what the RGB LED shows): % or why there is none, how long ago, and when the next is due |
+| `moisture last` | The latest minute reading (what the RGB LED shows): % or why there is none, how long ago, and when the next is due |
 | `pump` | Pump state: off, or on with elapsed and planned ms |
-| `pump <seconds>` | Run the pump for 1-75 s; it stops by itself ([ADR-007](DECISIONS.md)). A raw debug command: it skips the watering logic and the 500 ml limit |
+| `pump <seconds>` | Run the pump for 1-75 s; it stops by itself ([ADR-007](DECISIONS.md)). A raw debug command: it skips the watering logic (no daily count, no check, no log record) and the 500 ml limit |
 | `pump stop` | Stop the pump now |
+| `pump guard <s>` | Run 1-10 s with the stop timer cancelled, so the pump's guard has to stop it, 1-1.5 s late ([ADR-007](DECISIONS.md)) |
 | `settings` | Every setting with its range and default, the watering run it gives, the calibration state and the *settings reset* flag ([ADR-008](DECISIONS.md), System ADR-010) |
 | `settings ack` | Clear the *settings reset* flag (raised when NVS had to be erased at boot, or the settings were found missing: lost, or a new C6) |
 | `set <key> <value>` | Change a setting, stored at once; refused with the reason if it breaks a range or a limit. `flow_dml` is in 0.1 ml/s; 0 unsets `amount_ml` and the calibration points |
-| `calibrate dry\|wet` | Store the sensor's reading now as 0 % (dry) or 100 % (wet): 10 readings 1 s apart (about 10 s), refused if they spread more than 20 mV, if the pump runs, or if dry is not 100 mV above wet |
+| `calibrate dry\|wet` | Store the sensor's reading now as 0 % (dry) or 100 % (wet): 10 readings 1 s apart (about 10 s, a job in the app task), refused if they spread more than 20 mV, if the pump runs or starts, or if dry is not 100 mV above wet |
+| `water` / `water stop` | Manual watering with the set amount (refused while the pump runs or with no amount set); stop any run now, manual or automatic (System ADR-011) |
+| `water hourly` | Debug: take the hourly reading and the watering decision now (the hourly schedule from boot stays), to test automatic watering without waiting an hour |
+| `ack` | Acknowledge the fault, like a short press |
+| `status` | The latest reading and the next ones, the pump, the fault, the daily-limit warning, the check, the automatic runs in the last 24 hours, every reason automatic watering is not ready, and the last calibration result |
 | `restart` | Reboot |
 
-Button gestures are logged as `I (…) canopy: Button: short press` (or `2 s hold`, `triple press`).
+Button: a short press acknowledges the fault, a 2 s hold starts manual watering, and any press while the pump runs stops it at once (System ADR-011). The triple press (pairing window) comes in Phase 5. The watering cycle logs under the tag `watering`, the readings under `app`.
 
 After a crash the C6 stores a core dump and reboots; `coredump` on the console confirms it. To decode it, leave the monitor and run `idf.py -p $CANOPY_PORT coredump-info` with the same build (it needs the matching `build/canopy.elf`).
 
 ## PC unit tests
-The pure-logic modules (button gestures, LED gradient, IR codec, moisture filter and calibration, settings rules; later the watering logic and the log) are tested on the PC with Unity from the ESP-IDF tree ([ADR-005](DECISIONS.md)). Needs only `cmake`, `ninja` and `gcc`; ESP-IDF does not have to be activated.
+The pure-logic modules (button gestures, LED gradient, IR codec, moisture filter and calibration, settings rules, the watering cycle; later the log) are tested on the PC with Unity from the ESP-IDF tree ([ADR-005](DECISIONS.md)). Needs only `cmake`, `ninja` and `gcc`; ESP-IDF does not have to be activated.
 ```sh
 FW/test/host/run      # builds with -Werror and sanitizers, runs ctest
 ```
@@ -96,13 +101,14 @@ In VS Code: Terminal > Run Task > *FW: PC tests*.
 ## Layout
 | Path | Contents |
 |------|----------|
-| `main/` | `app_main`, debug console (`app_console.c`, commands in `cmd_<area>.c`, [ADR-005](DECISIONS.md)); `sampler.c` reads the moisture every minute (never while the pump runs, nor in the 2 s after) and shows it on the RGB LED: the gradient, or dim white with no valid % |
+| `main/` | `app_main`, debug console (`app_console.c`, commands in `cmd_<area>.c`, [ADR-005](DECISIONS.md)); `app.c` is the app task ([ADR-009](DECISIONS.md)): readings every minute and every hour (never while the pump runs, nor in the 2 s after), the watering cycle, the RGB LED (gradient, dim white with no valid %, fault blink) and the calibration job |
 | `components/button/` | Button on GPIO9: 10 ms polling task; `gesture.c` is the pure-logic gesture detector ([ADR-004](DECISIONS.md)) |
 | `components/leds/` | RGB LED (WS2812 via `espressif/led_strip`) and blue LED, with blink modes; `led_color.c` is the pure-logic moisture gradient |
 | `components/ir/` | IR LED on GPIO3 through RMT with a 38 kHz carrier; `ir_codec.c` is the pure-logic frame building (NEC test frame, timings to RMT symbols) |
 | `components/moisture/` | Moisture sensor on GPIO1 (ADC1 channel 1, 12 dB, eFuse calibration) in mV ([ADR-006](DECISIONS.md)); `mv_filter.c` (trimmed mean) and `moisture_cal.c` (calibration points, mV to %) are pure logic |
 | `components/pump/` | Pump on GPIO2 with a hard 75 s cap (`pump_limits.h`), a timer stop and a watchdog-watched guard task ([ADR-007](DECISIONS.md)) |
 | `components/settings/` | Settings ([ADR-008](DECISIONS.md), System ADR-010); `settings_rules.c` is the pure-logic table of ranges and defaults, the refusal checks and the ml-to-run-time conversion |
+| `components/watering/` | The automatic watering cycle (System ADR-011, [ADR-009](DECISIONS.md)): `watering.c` is the pure-logic state machine (hourly decision, soak and check, fault, daily-limit warning, rolling 24 h limit, manual runs, what survives a reboot); the app task wires it up in task 3.6 |
 | `components/ble/` | NimBLE: advertising as "Canopy" (Phase 0); GATT service in Phase 5 |
 | `partitions.csv` | Flash layout ([ADR-003](DECISIONS.md)) |
 | `sdkconfig.defaults` | Build configuration; `sdkconfig` is generated and not committed ([ADR-002](DECISIONS.md)) |

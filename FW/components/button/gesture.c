@@ -17,7 +17,7 @@ static void end_sequence(gesture_detector_t *d)
     d->swallowing = false;
 }
 
-gesture_t gesture_update(gesture_detector_t *d, bool pressed, uint32_t now_ms)
+gesture_t gesture_update(gesture_detector_t *d, bool pressed, uint32_t now_ms, bool swallow)
 {
     gesture_t out = GESTURE_NONE;
 
@@ -40,7 +40,11 @@ gesture_t gesture_update(gesture_detector_t *d, bool pressed, uint32_t now_ms)
         if (d->pressed) {
             d->press_at = now_ms;
             d->hold_reported = false;
-            if (!d->swallowing && ++d->presses == 3) {
+            if (swallow) {
+                out = GESTURE_PRESS;
+                d->presses = 0;
+                d->swallowing = true;
+            } else if (!d->swallowing && ++d->presses == 3) {
                 out = GESTURE_TRIPLE;
                 d->presses = 0;
                 d->swallowing = true;
@@ -70,6 +74,7 @@ const char *gesture_name(gesture_t g)
     case GESTURE_SHORT:  return "short press";
     case GESTURE_HOLD:   return "2 s hold";
     case GESTURE_TRIPLE: return "triple press";
+    case GESTURE_PRESS:  return "press (stop)";
     }
     return "?";
 }

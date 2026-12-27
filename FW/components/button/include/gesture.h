@@ -21,6 +21,7 @@ typedef enum {
     GESTURE_SHORT,   /* acknowledge fault / stop manual watering */
     GESTURE_HOLD,    /* 2 s hold: start manual watering */
     GESTURE_TRIPLE,  /* open the pairing window */
+    GESTURE_PRESS,   /* a press that started with swallow set: stop the pump (FW ADR-009) */
 } gesture_t;
 
 typedef struct {
@@ -37,8 +38,14 @@ typedef struct {
 /** Start released, with the clock at now_ms. */
 void gesture_init(gesture_detector_t *d, uint32_t now_ms);
 
-/** Feed one sample (true = pressed). Returns at most one gesture per call. */
-gesture_t gesture_update(gesture_detector_t *d, bool pressed, uint32_t now_ms);
+/**
+ * Feed one sample (true = pressed). Returns at most one gesture per call.
+ * swallow: if a press starts in this call, report it at once as GESTURE_PRESS and
+ * make it part of no gesture; presses before it in the same sequence are dropped,
+ * and later ones are ignored until a 400 ms pause, as after a triple press. The
+ * button passes "the pump is running" (System ADR-011, rule 2).
+ */
+gesture_t gesture_update(gesture_detector_t *d, bool pressed, uint32_t now_ms, bool swallow);
 
 const char *gesture_name(gesture_t g);
 

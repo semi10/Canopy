@@ -210,6 +210,54 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 
 ---
 
+## ADR-011: Watering cycle rules
+
+**Date**: 2026-12-27
+**Status**: Accepted (Phase 3 brainstorm, each point Semion's call)
+
+**Context**: ADR-007 sets the safety rules and OVERVIEW the basic cycle (hourly reading, water, soak, check, fault). Phase 3 implements the cycle, which left open what happens at the daily limit, what "a day" is, what survives a reboot, when the hourly reading falls, and how manual watering, the button and setting changes fit around an automatic run. The Host shows the results, so both sides need the same rules.
+
+**Decision**:
+- **Daily limit reached while still dry: a daily-limit warning that doesn't block.** When an hourly reading would start automatic watering but the limit is used up, the C6 raises a *daily-limit warning*: a Status flag and a Host toast, but no red blink, and it does not block automatic watering. The C6 waters again at the first hourly reading the limit allows. The warning clears at the next automatic watering whose check passes, or when a fault is acknowledged.
+- **"A day" is a rolling 24 hours:** at most *waterings per day* automatic runs in any 24 hours, counted from each run's start. No clock is needed, and there is no midnight edge.
+- **Only automatic runs count toward the limit.** Manual watering (Host or button) has no limit of its own beyond the per-run caps of ADR-007 (the watering amount, 500 ml, 75 s).
+- **Kept across a reboot or power cut** (in NVS): the fault, the daily-limit warning, a check still due, and the automatic runs of the last 24 hours.
+  - A check still due when the C6 restarts is taken one soak delay after boot, so the fault rule still applies.
+  - Each run is stored with the clock time once the clock is set. Until the Host sets the clock after a boot, every stored run counts as if it had just happened (this can delay watering, never add a run); once it is set, the real ages are used.
+  - Each run is stored **before** the pump starts, so a reset caused by the pump can never add an extra run.
+- **The hourly reading runs every hour from boot**, on the C6's uptime. The first decision is one hour after boot; waterings and checks do not shift the schedule.
+- **Edge cases:**
+  1. A manual watering during the soak of an automatic run keeps the check at its time. A check due while the pump runs waits until 2 s after the stop, like any reading.
+  2. A button press while the pump runs (manual or automatic) stops it at once, on the press. That press is not also taken as an acknowledgement or as part of a triple press.
+  3. An automatic run stopped early (button or Host) still counts toward the limit. No check and no fault follow. The log says who stopped it.
+  4. No check and no fault after a manual watering.
+  5. A start while the pump runs is refused with the reason. The Host's stop command stops any run, manual or automatic.
+  6. Acknowledging a fault while the soil is still dry: automatic watering resumes at the next hourly reading, if the limit allows. The failed run counts, so with 1 a day the next try is at least 24 hours after it.
+  7. A setting changed during a run or a soak: the run keeps the amount it started with; the check uses the critical level in force at check time. Switching automatic watering Off does not cancel a check still due: it is taken, and can raise the fault, as usual.
+  8. The daily-limit warning clears at the next automatic watering whose check passes, or when a fault is acknowledged.
+  9. A check reading with no valid % (the sensor reads outside 100-3100 mV, or a calibration point was cleared during the soak) raises the fault, as a check at or below critical does.
+
+**Reasoning**:
+- A fault at the daily limit would be a false alarm (the run worked, the soil dried again), and since a fault blocks automatic watering until acknowledged, one raised on a Friday evening would leave the plant dry all weekend. Staying quiet would hide that the amount or the limit is too low. The warning tells the user without making the plant wait for them.
+- A rolling 24 hours works the same whether or not the clock is set, which after a power cut may be a whole weekend, and it is the stricter reading of "per day".
+- The limit guards against the C6 watering on its own over and over (a sensor stuck dry or pulled out). Someone watering on purpose is not that danger, and counting manual runs would block automatic watering after a morning top-up.
+- Forgetting the fault on reboot would resume watering on an empty tank; forgetting the check would let a failed watering pass; forgetting the runs would reset the limit on every reboot, the worst case being a pump start that resets the C6.
+- Hourly from boot needs no clock, and the C6 never waters right after being plugged in.
+- The button is the quickest way to stop water at the pot, so it acts on the press, not 0.4 s after the multi-press window.
+- The switch only decides whether the C6 *starts* a run. Once the water has gone in, the check tells whether it worked, and cancelling it would hide a failed watering whenever the switch happens to be flipped during the soak.
+- A check that cannot be compared must not pass: a sensor pulled out of the pot is one of the cases the fault exists for (ADR-007), and skipping the check would let a failed watering go unnoticed.
+
+**Alternatives considered**:
+- **At the daily limit, wait silently** (Status and log only): rejected, too quiet. **Raise a regular fault**: rejected, a false alarm that blocks the next day's watering.
+- **Calendar day:** rejected. It needs the clock and the time zone, and a rolling fallback anyway until the clock is set.
+- **Manual runs count:** rejected (above).
+- **Keep only the fault across a reboot:** rejected. A reboot would reset the limit and lose the check.
+- **Hourly reading on the clock hour:** rejected. Tidier log times, but the schedule jumps when the clock is set, and the uptime schedule is still needed before that.
+
+**Consequences**: The Host toasts on the daily-limit warning as well as on a fault (OVERVIEW said toasts were fault-only). Status gains the warning flag and "daily limit reached" as a reason automatic watering is waiting. The log gets the warning and the early stop (with who stopped it) as events. After a power cut with no Host, a stored run keeps counting until 24 hours after boot, so automatic watering may wait that long.
+
+---
+
 ## ADR Template (copy for new entries)
 
 ```markdown

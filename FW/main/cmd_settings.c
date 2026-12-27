@@ -10,7 +10,7 @@
 #include "esp_check.h"
 #include "esp_console.h"
 #include "moisture_cal.h"
-#include "sampler.h"
+#include "app.h"
 #include "settings.h"
 
 static const char *TAG = "cmd_settings";
@@ -87,7 +87,7 @@ static int cmd_set(int argc, char **argv)
             esp_err_t err = settings_set(id, (uint16_t)v, msg, sizeof msg);
             printf("%s%s\n", err == ESP_OK ? "" : "Refused: ", msg);
             if (err == ESP_OK) {
-                sampler_poke(); /* the LED follows a new critical level or calibration at once */
+                app_settings_changed(); /* the LED and Status follow a new critical level or calibration at once */
             }
             return err == ESP_OK ? 0 : 1;
         }
@@ -104,11 +104,8 @@ static int cmd_calibrate(int argc, char **argv)
         printf("Taking the %s point: %d readings 1 s apart (about %d s), keep the sensor still...\n",
                argv[1], MOISTURE_CAL_SAMPLES, MOISTURE_CAL_SAMPLES);
         char msg[128];
-        esp_err_t err = settings_calibrate(dry ? SETTINGS_CAL_DRY : SETTINGS_CAL_WET, msg, sizeof msg);
+        esp_err_t err = app_calibrate(dry, msg, sizeof msg); /* a job in the app task (FW ADR-009) */
         printf("%s\n", msg);
-        if (err == ESP_OK) {
-            sampler_poke();
-        }
         return err == ESP_OK ? 0 : 1;
     }
     printf("usage:\n"

@@ -13,3 +13,4 @@ esp_err_t cmd_ir_register(void);     /* ir: IR test frames */
 esp_err_t cmd_moisture_register(void); /* moisture: sensor reading in mV */
 esp_err_t cmd_pump_register(void);    /* pump: timed runs and stop */
 esp_err_t cmd_settings_register(void); /* settings, set, calibrate */
+esp_err_t cmd_water_register(void);    /* water, ack, status (through the app task) */

@@ -37,15 +37,5 @@ esp_err_t settings_set(setting_id_t id, uint16_t value, char *msg, size_t msg_le
 bool settings_reset_flag(void);
 esp_err_t settings_clear_reset_flag(void);
 
-typedef enum {
-    SETTINGS_CAL_DRY,
-    SETTINGS_CAL_WET,
-} settings_cal_point_t;
-
-/*
- * Take a calibration point from the sensor as it is now: MOISTURE_CAL_SAMPLES
- * readings 1 s apart (blocks about 10 s), then store it if every rule passes
- * (System ADR-010). ESP_ERR_INVALID_STATE if the pump runs, ESP_ERR_INVALID_ARG
- * if the readings or the pair are refused; msg (may be NULL) says what happened.
- */
-esp_err_t settings_calibrate(settings_cal_point_t which, char *msg, size_t msg_len);
+/* Calibration points are taken by the app task's calibration job (FW ADR-009) and
+ * stored with settings_set(SETTING_CAL_DRY_MV / SETTING_CAL_WET_MV, ...). */
