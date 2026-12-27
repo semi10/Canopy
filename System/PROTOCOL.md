@@ -43,7 +43,7 @@ CRC-16/CCITT-FALSE: polynomial 0x1021, initial value 0xFFFF, no reflection, no f
 
 | Type | Name | data |
 |------|------|------|
-| 1 | Sample (hourly or check reading) | raw mV; the status in flags bits 1-3 |
+| 1 | Sample (hourly or check reading) | raw mV (0: the read failed); the status in flags bits 1-3 |
 | 2 | Boot | reset reason (below) |
 | 3 | Time set (the clock went from unset to set) | seconds since boot at the set; *time* is the clock |
 | 4 | Time jump (a set moved the clock more than 2 s) | correction in seconds, signed (i32) |
@@ -59,14 +59,15 @@ CRC-16/CCITT-FALSE: polynomial 0x1021, initial value 0xFFFF, no reflection, no f
 | 14 | The pump's guard stopped a run late | 0 |
 | 15 | The pump refused to start | 0 |
 | 16 | Watering state lost, fault raised | 0 |
+| 17 | Settings reset at boot: every setting back to its default, no calibration (added in FW task 4.4) | 1 NVS was erased, 0 the settings were missing (a new C6, or NVS lost them) |
 | 64 | Log erased (console, tests only) | 0 |
 | 65 | Test record (console `log fill`, tests only) | index |
 
-A fault is raised by a sample with status 6, or by type 16. Setting ids are drafted in Phase 5 with the Settings characteristic.
+A fault is raised by a sample with status 6, or by type 16. Setting ids are drafted in Phase 5 with the Settings characteristic; until then they are FW `setting_id_t` (0 automatic watering, 1 critical level, 2 amount, 3 flow rate, 4 soak delay, 5 waterings per day). A record is written only when a stored value changes. Every boot starts with a boot record.
 
 **Sample status** (flags bits 1-3): 1 no watering needed, 2 watering triggered, 3 automatic watering not ready, 4 daily limit reached, 5 watering OK (check), 6 watering failed, fault raised (check).
 
-**Who**: 0 the C6, 1 button, 2 Host, 3 console, 4 other. **Reset reason**: 0 other, 1 power-on, 2 software, 3 panic, 4 watchdog, 5 brownout, 6 external (reset pin or USB serial).
+**Who**: 0 the C6, 1 button, 2 Host, 3 console, 4 other. **Reset reason**: 0 other, 1 power-on, 2 software, 3 panic, 4 watchdog, 5 brownout, 6 external (the reset pin, or a reset over USB: the console port opened, a flash).
 
 Records made before the first time set of a boot are dated by the Host from that time set; a boot with none stays undated (ADR-012).
 

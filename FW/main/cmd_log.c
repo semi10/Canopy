@@ -39,7 +39,11 @@ static void print_rec(const flashlog_rec_t *r)
     uint16_t value = (uint16_t)(r->data >> 16); /* bytes 2-3 */
     switch ((flashlog_type_t)r->type) {
     case FLASHLOG_SAMPLE:
-        printf(": %lu mV, %s", (unsigned long)r->data, flashlog_status_name(flashlog_status(r)));
+        if (r->data) {
+            printf(": %lu mV, %s", (unsigned long)r->data, flashlog_status_name(flashlog_status(r)));
+        } else {
+            printf(": read failed, %s", flashlog_status_name(flashlog_status(r)));
+        }
         break;
     case FLASHLOG_BOOT:
         printf(": %s reset", flashlog_reset_name(r->data));
@@ -68,6 +72,9 @@ static void print_rec(const flashlog_rec_t *r)
     case FLASHLOG_AUTO_STOPPED:
     case FLASHLOG_FAULT_ACK:
         printf(" (by %s)", flashlog_by_name(r->data));
+        break;
+    case FLASHLOG_SETTINGS_RESET:
+        printf(r->data ? " (NVS erased)" : " (settings missing: a new C6, or NVS lost them)");
         break;
     case FLASHLOG_TEST:
         printf(" %lu", (unsigned long)r->data);

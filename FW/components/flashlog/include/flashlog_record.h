@@ -15,7 +15,7 @@
 
 /* Record types. The numbers are part of the BLE contract: never renumber. */
 typedef enum {
-    FLASHLOG_SAMPLE = 1,          /* an hourly or check reading: data = mV, status in flags */
+    FLASHLOG_SAMPLE = 1,          /* an hourly or check reading: data = mV (0: the read failed), status in flags */
     FLASHLOG_BOOT = 2,            /* data = reset reason (FLASHLOG_RESET_*) */
     FLASHLOG_TIME_SET = 3,        /* the clock went from unset to set: time = the clock, data = uptime s */
     FLASHLOG_TIME_JUMP = 4,       /* a set moved the clock more than 2 s: data = correction s (int32) */
@@ -31,6 +31,7 @@ typedef enum {
     FLASHLOG_GUARD_STOP = 14,     /* the pump's guard stopped a run late */
     FLASHLOG_PUMP_FAILED = 15,    /* the pump refused to start */
     FLASHLOG_STATE_LOST = 16,     /* the watering state was lost: fault raised */
+    FLASHLOG_SETTINGS_RESET = 17, /* at boot, the settings were found lost: data = 1 NVS erased, 0 missing */
     FLASHLOG_LOG_ERASED = 64,     /* `log erase` (console, tests only); seq goes on */
     FLASHLOG_TEST = 65,           /* `log fill` (console, tests only): data = index */
     FLASHLOG_SECTOR_HEADER = 0xA5, /* internal to the ring, never read out */
@@ -65,11 +66,11 @@ typedef enum {
 typedef enum {
     FLASHLOG_RESET_OTHER = 0,
     FLASHLOG_RESET_POWER_ON = 1,
-    FLASHLOG_RESET_SOFTWARE = 2, /* restart, or a reset after a flash */
+    FLASHLOG_RESET_SOFTWARE = 2, /* restart (esp_restart) */
     FLASHLOG_RESET_PANIC = 3,
     FLASHLOG_RESET_WATCHDOG = 4,
     FLASHLOG_RESET_BROWNOUT = 5,
-    FLASHLOG_RESET_EXTERNAL = 6, /* the reset pin, or the USB serial port */
+    FLASHLOG_RESET_EXTERNAL = 6, /* the reset pin, or a reset over USB (the console port opened, a flash) */
 } flashlog_reset_t;
 
 typedef struct {

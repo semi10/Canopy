@@ -84,6 +84,7 @@ const char *flashlog_type_name(uint8_t type)
     case FLASHLOG_GUARD_STOP: return "guard stopped the pump";
     case FLASHLOG_PUMP_FAILED: return "pump refused to start";
     case FLASHLOG_STATE_LOST: return "watering state lost";
+    case FLASHLOG_SETTINGS_RESET: return "settings reset";
     case FLASHLOG_LOG_ERASED: return "log erased";
     case FLASHLOG_TEST: return "test";
     case FLASHLOG_SECTOR_HEADER: return "sector header";

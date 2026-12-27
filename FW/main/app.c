@@ -18,6 +18,7 @@
 #include "moisture.h"
 #include "pump.h"
 #include "settings.h"
+#include "watering_record.h"
 #include "watering_store.h"
 
 static const char *TAG = "app";
@@ -222,8 +223,24 @@ static void log_entry(const watering_log_t *e)
 
 static watering_refusal_t feed(watering_event_t ev);
 
+/* The flash log records of one call's entries (System ADR-012); mv is the raw
+ * reading of the sample the call was about. */
+static void log_records(const watering_out_t *out, uint16_t mv)
+{
+    for (int i = 0; i < out->n_log; i++) {
+        watering_record_t rec = watering_log_record(&out->log[i], mv);
+        if (rec.type == 0) {
+            continue;
+        }
+        esp_err_t err = flashlog_append(rec.type, rec.flags, rec.data, NULL);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG_W, "Writing the log record failed: %s", esp_err_to_name(err));
+        }
+    }
+}
+
 /* Carry out the actions of one call, in the order watering.h asks for. */
-static void apply(const watering_out_t *out)
+static void apply(const watering_out_t *out, uint16_t mv)
 {
     bool saved = true;
     if (out->save) {
@@ -267,18 +284,25 @@ static void apply(const watering_out_t *out)
     for (int i = 0; i < out->n_log; i++) {
         log_entry(&out->log[i]);
     }
+    log_records(out, mv);
     if (start_failed) {
         feed((watering_event_t){.type = WATERING_EV_PUMP_ENDED, .pump_end = WATERING_PUMP_FAILED});
     }
 }
 
-static watering_refusal_t feed(watering_event_t ev)
+/* mv: the raw reading of an hourly or check event, for its sample record. */
+static watering_refusal_t feed_mv(watering_event_t ev, uint16_t mv)
 {
     watering_now_t now = now_wt();
     watering_out_t out;
     watering_handle(&s_w, &ev, &now, &s_set, &out);
-    apply(&out);
+    apply(&out, mv);
     return out.refused;
+}
+
+static watering_refusal_t feed(watering_event_t ev)
+{
+    return feed_mv(ev, 0);
 }
 
 /* ---- readings ---- */
@@ -328,11 +352,11 @@ static void take_due_readings(void)
     s_due_minute = false;
     if (s_due_check) {
         s_due_check = false;
-        feed((watering_event_t){.type = WATERING_EV_CHECK, .reading = wr});
+        feed_mv((watering_event_t){.type = WATERING_EV_CHECK, .reading = wr}, r.mv);
     }
     if (s_due_hourly) {
         s_due_hourly = false;
-        feed((watering_event_t){.type = WATERING_EV_HOURLY, .reading = wr});
+        feed_mv((watering_event_t){.type = WATERING_EV_HOURLY, .reading = wr}, r.mv);
     }
 }
 
@@ -590,7 +614,7 @@ static void app_task(void *arg)
     ESP_LOGI(TAG_W, "State: fault %s, daily-limit warning %s, check %s, %u automatic run(s) counted",
              s_w.fault ? "RAISED" : "none", s_w.warning ? "RAISED" : "none",
              s_w.check_due ? "due" : "none", watering_runs_24h(&s_w, &now));
-    apply(&out);
+    apply(&out, 0);
     watering_get_saved(&s_w, &sv);
     err = watering_store_save(&sv); /* writes the marker if it is missing */
     if (err != ESP_OK) {

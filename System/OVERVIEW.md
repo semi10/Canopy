@@ -95,7 +95,7 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 - Append-only ring buffer in its own 256 KB flash partition, about 2 years of data.
 - Fixed 16-byte records: sequence number, time, data (the raw reading for a sample), type, flags, CRC ([ADR-012](DECISIONS.md)). Only the hourly and check samples are logged, not the minute readings.
 - Each sample carries a status flag: *no watering needed*, *watering triggered*, *watering OK*, *watering failed (fault)*.
-- Event records: manual watering start/stop, automatic run stopped early (and by whom), daily-limit warning raised and cleared, watering state lost, fault acknowledged (by Host or button), settings changed, calibration changed, boot (with the reset reason), time set (the first set after a power cut) and time jump (a set that moves the clock more than 2 s).
+- Event records: manual watering start/stop, automatic run stopped early (and by whom), daily-limit warning raised and cleared, watering state lost, fault acknowledged (by Host or button), settings changed, calibration changed, boot (with the reset reason), settings reset, time set (the first set after a power cut) and time jump (a set that moves the clock more than 2 s).
 - Until the clock is set after a power cut, records carry seconds since boot and an *unsynced* flag. The Host dates them from the boot's first time set. A boot that ends in another power cut before any time set stays undated: its records keep their order and spacing, and the Host shows them as a block of unknown date ([ADR-012](DECISIONS.md)).
 
 ### AC control
