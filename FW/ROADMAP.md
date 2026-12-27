@@ -57,11 +57,13 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 **Done when**: unit tests cover every transition and the cycle passes on the board with air and water standing in for dry and wet soil (task 3.6). The real dry-pot test is in System Phase 8.
 
 ## Phase 4: Flash log and time
-- [ ] 4.1 Record format (time, sequence, raw, type, flags, CRC) and ring buffer over the 256 KB partition
-- [ ] 4.2 Power-loss safety: half-written records are detected and skipped
-- [ ] 4.3 Time handling: Host time set, uptime + *unsynced* flag before sync. From the Phase 3 review: the app task passes the clock to the watering logic (`now_wt()` gives `clock_s = 0` today) and feeds `WATERING_EV_CLOCK_SET` when it is set, so stored runs get their real ages
+- [x] 4.0 Brainstorm. Done 2026-12-27: System ADR-012 (the 16-byte record; the C6 keeps a set clock across every reset except a power cut; a time set is logged only when the clock goes from unset to set or jumps over 2 s; how the Host dates unsynced records, and why a boot that never met the Host stays undated; each point that is a behaviour Semion's call) and FW ADR-010 (`components/flashlog/` with a pure ring over a flash interface, sector headers, the writers, `components/clock/`, console commands, PC tests on a simulated NOR flash)
+- [ ] 4.1 Record format and ring buffer over the 256 KB partition (FW ADR-010): `flashlog_record.c` (encode, decode, CRC-16) and `flashlog_ring.c` (64 sectors, a header per sector, 255 records each) with PC tests that wrap the ring several times; the type list and the data of each type fixed in PROTOCOL.md; console `log [n]`, `log from <seq>`, and the test commands `log fill <n>` and `log erase`. On the board: `log fill` past a wrap, then `log` reads the newest records back after a `restart`
+- [ ] 4.2 Power-loss safety: a record or an erase cut short is detected and skipped. PC tests cut the power at every byte of a write and part-way through an erase; on the board, Semion unplugs USB during `log fill` and the log reads back with no invented record
+- [ ] 4.3 Time handling (System ADR-012): `components/clock/`, the clock kept across every reset but a power cut (a check value in `RTC_NOINIT` memory), the time-set rule (first set, or a jump over 2 s) with PC tests, records stamped with Unix seconds or seconds since boot and the *unsynced* flag; a time set as an app command (console `time`, `time set <unix>`). On the board: the clock survives `restart` and a crash, and is unset after unplugging USB; whether it survives a brownout is measured. From the Phase 3 review: the app task passes the clock to the watering logic (`now_wt()` gives `clock_s = 0` today) and feeds `WATERING_EV_CLOCK_SET` when it is set, so stored runs get their real ages
 - [ ] 4.4 Event records: watering, automatic run stopped early (and by whom), daily-limit warning raised and cleared, fault, watering state lost, acknowledge, settings, calibration, boot, time set (System ADR-011). From the Phase 3 review: the watering logic's log entries (`watering_out_t.log`) become the records, written by the app task in `apply()`; an hourly sample record takes its raw mV from the app's reading and its status flag from the logic's entry
-- [ ] 4.5 Unit tests for wrap-around and corruption
+- [ ] 4.5 Unit tests for wrap-around and corruption: a record with a bad CRC, a sector with a bad header, a sequence number out of order, an empty and a full partition
+- [ ] 4.6 Phase 4 architecture review
 
 **Done when**: records survive power cuts and wrap correctly.
 
@@ -88,6 +90,6 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 | 1. Bring-up | Done | 2026-12-21 | 2026-12-26 |
 | 2. Moisture model | Done | 2026-12-26 | 2026-12-26 |
 | 3. Watering logic | Done | 2026-12-27 | 2026-12-27 |
-| 4. Log and time | Not started | | |
+| 4. Log and time | In progress | 2026-12-27 | |
 | 5. BLE | Not started | | |
 | 6. IR AC | Not started | | |

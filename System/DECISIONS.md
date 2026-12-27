@@ -223,7 +223,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 - **Only automatic runs count toward the limit.** Manual watering (Host or button) has no limit of its own beyond the per-run caps of ADR-007 (the watering amount, 500 ml, 75 s).
 - **Kept across a reboot or power cut** (in NVS): the fault, the daily-limit warning, a check still due, and the automatic runs of the last 24 hours.
   - A check still due when the C6 restarts is taken one soak delay after boot, so the fault rule still applies.
-  - Each run is stored with the clock time once the clock is set. Until the Host sets the clock after a boot, every stored run counts as if it had just happened (this can delay watering, never add a run); once it is set, the real ages are used.
+  - Each run is stored with the clock time once the clock is set. Until the clock is set after a boot, every stored run counts as if it had just happened (this can delay watering, never add a run); once it is set, the real ages are used. Since ADR-012 the C6 keeps a set clock across every reset except a power cut, so this applies after a power cut only.
   - Each run is stored **before** the pump starts, so a reset caused by the pump can never add an extra run.
   - **A lost watering state raises the fault** (Phase 3 review, Semion's call). NVS can drop a corrupt page without reporting it, so the C6 keeps a marker next to the watering state, as for the settings (ADR-010). If the marker is missing at boot while the settings are intact, what was lost may have been a fault, a check due or the day's runs: the C6 raises the fault and logs *watering state lost*, and automatic watering waits for an acknowledgement. A new C6 or an erased NVS raises the *settings reset* flag instead (automatic watering is Off then). *Alternative considered: accept the loss, since the next failed check raises the fault again; rejected, as it can cost up to a day's runs on an empty tank and a reset limit.*
 - **The hourly reading runs every hour from boot**, on the C6's uptime. The first decision is one hour after boot; waterings and checks do not shift the schedule.
@@ -256,6 +256,39 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 - **Hourly reading on the clock hour:** rejected. Tidier log times, but the schedule jumps when the clock is set, and the uptime schedule is still needed before that.
 
 **Consequences**: The Host toasts on the daily-limit warning as well as on a fault (OVERVIEW said toasts were fault-only). Status gains the warning flag and "daily limit reached" as a reason automatic watering is waiting. The log gets the warning and the early stop (with who stopped it) as events. After a power cut with no Host, a stored run keeps counting until 24 hours after boot, so automatic watering may wait that long.
+
+---
+
+## ADR-012: Log records and time
+
+**Date**: 2026-12-27
+**Status**: Accepted (Phase 4 brainstorm; the kept clock and the time-set rule are Semion's calls)
+
+**Context**: Phase 4 writes the flash log (OVERVIEW, Log) and gives the C6 a clock. There is no battery-backed RTC, and the Host sets the clock when it connects, which may be several times a day or not for days. The Host reads the log over BLE (Phase 5) and shows it (Phase 7), so both sides need the same record layout and the same rules for records made before the clock was set.
+
+**Decision**:
+- **One fixed 16-byte record**, little-endian: sequence number (u32, never reused, not even across a wrap), time (u32), data (u32, depends on the type), type (u8), flags (u8), CRC-16 (u16) over the other 14 bytes. The layout is drafted in PROTOCOL.md and fixed in FW task 4.1.
+  - *Time* is Unix seconds UTC once the clock is set. Before that it is seconds since boot, with the *unsynced* flag.
+  - *Data* holds the raw reading in mV for a sample (ADR-006), the setting and its new value for a settings change, the point in mV and dry or wet for a calibration change, who acted (button, Host, console) for an acknowledgement or a manual watering, the reset reason for a boot, and the uptime or the correction for a time set (below).
+  - Only the hourly and check samples are logged, with their status flag; minute readings are not (ADR-010).
+  - 256 KB holds about 16 000 records: about 1.8 years of hourly samples with their events.
+- **The C6 keeps a set clock across every reset except a power cut** (Semion's call). ESP-IDF's system clock runs on the RTC timer, which survives every reset but power-on: `restart`, a crash, the watchdog. The C6 marks the clock as set in memory that survives a reset, with a check value; after a power-on the check fails and the clock counts as unset. Whether a brownout keeps it is measured on the board (FW task 4.3).
+- **Which time sets are logged** (Semion's call): a *time set* record when the clock goes from unset to set (its data: the uptime at that moment), and a *time jump* record when a set moves the clock by more than 2 s (its data: the correction in seconds). Every other set adjusts the clock silently. The clock drifts under 1 s a day (±10 ppm), and the Host sets it on every connect.
+- **How the Host dates unsynced records**: every boot writes a *boot* record. Within one boot, a later *time set* record gives the clock at boot (its time minus its uptime), and every unsynced record of that boot is dated from it, to the second. A boot that ends (a power cut) before any time set stays **undated**: its records keep their order (sequence numbers) and their exact spacing (seconds since boot), but nothing ties them to the calendar, and the length of the power cut that followed is unknown. The Host shows such a block just before the next boot, marked "date unknown, gap of unknown length". It can only bound it from below: it started after the last dated record before it.
+
+**Reasoning**:
+- A fixed record is trivial to page over BLE and to read in any language (ADR-005), and a sequence number orders records whatever their time says.
+- Keeping the clock means a crash or a `restart` no longer makes the log and the daily limit lose the time; only a real power cut does.
+- Logging every set would spend about a quarter of the log in a year on connects; only the first set of a boot is needed to date its records, and a jump over 2 s is worth seeing (a wrong PC clock).
+- Without a battery-backed clock nothing can date a boot that never met the Host. Such a boot needs a power cut during a stretch without the Host, at most a weekend or a holiday, since the PC connects every workday.
+
+**Alternatives considered**:
+- **Log every time set**: rejected (capacity, above).
+- **Always unsynced after any reset**: rejected. A crash would lose the time and make the stored runs count as new for up to a day (ADR-011).
+- **Log the minute readings**: rejected (ADR-010); the log keeps the hourly decisions.
+- **A battery-backed RTC module**: out of scope; the hardware has none (OVERVIEW).
+
+**Consequences**: ADR-011 is amended: stored runs count from boot only when the clock is unset, which is after a power cut. The Host log viewer (Host task 7.6) dates records as above and shows undated blocks. PROTOCOL.md v1 (Phase 5) carries the record layout and the log paging.
 
 ---
 

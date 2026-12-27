@@ -33,7 +33,7 @@ The C6 must work fully on its own: the PC is on during work hours only.
 | Grove yellow | 2 | PUMP_EN, active high. The Watering Unit has a 10 kΩ pull-down to GND, so the pump stays off while GPIO2 is undriven |
 | Grove 5 V / GND | | Grove 5 V is wired straight to the board's 5 V rail (USB VBUS after a 1 A PTC fuse, no diode), so 5 V fed in through Grove powers the C6. In the final wiring the barrel supply feeds this pin through the splitter, and the pump's current goes from the splitter to the Watering Unit without passing through the C6 board ([ADR-009](DECISIONS.md)) |
 
-There is no battery-backed RTC: the Host sets the clock on every connect.
+There is no battery-backed RTC: the Host sets the clock on every connect. The C6 keeps a set clock across every reset except a power cut ([ADR-012](DECISIONS.md)).
 
 ## Behaviour (firmware)
 
@@ -57,7 +57,7 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
   - An automatic run stopped early (button or Host) still counts toward the daily limit, but no check and no fault follow.
 - **Waterings per day:** Host setting, 1-4, default 1. This is only a ceiling; it never causes watering by itself. It counts automatic runs in any rolling 24 hours, from each run's start; manual waterings don't count ([ADR-011](DECISIONS.md)).
 - **Daily-limit warning:** when an hourly sample would start automatic watering but the limit is used up, the C6 raises a warning in Status and the log, and the Host shows a toast. It does not blink the LED or block anything: the C6 waters again at the first hourly sample the limit allows. It clears at the next automatic watering whose check passes, or when a fault is acknowledged.
-- **Across a reboot or power cut** the C6 keeps the fault, the daily-limit warning, a check still due (taken one soak delay after boot) and the automatic runs of the last 24 hours. Until the Host sets the clock after a boot, every stored run counts as if it had just happened ([ADR-011](DECISIONS.md)).
+- **Across a reboot or power cut** the C6 keeps the fault, the daily-limit warning, a check still due (taken one soak delay after boot) and the automatic runs of the last 24 hours. Until the clock is set after a power cut, every stored run counts as if it had just happened ([ADR-011](DECISIONS.md), [ADR-012](DECISIONS.md)).
 - **Watering amount:** Host setting, 1-500 ml, no default. The C6 converts it to a run time with the **flow rate** (Host setting, 1.0-50.0 ml/s in 0.1 steps, default 10 ml/s as measured on the bench; the Host can calibrate it by running the pump for a fixed time and entering the ml measured).
 - **Limits** ([ADR-007](DECISIONS.md)): at most **500 ml** a run, and the pump module stops any run after **75 s** whatever the settings say. A settings change that breaks either (amount above 500 ml, or amount ÷ flow rate above 75 s) is refused with the reason.
 - **Settings reset:** if NVS has to be erased at boot, the C6 erases it and carries on with the defaults (automatic watering Off, no calibration, no bonds) and raises a *settings reset* flag in Status and the log ([ADR-010](DECISIONS.md)). The flag is also raised whenever the settings are found missing (lost, or a new C6).
@@ -93,10 +93,10 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 
 ### Log
 - Append-only ring buffer in its own 256 KB flash partition, about 2 years of data.
-- Fixed-size records: time, sequence number, raw reading, type, flags, CRC.
+- Fixed 16-byte records: sequence number, time, data (the raw reading for a sample), type, flags, CRC ([ADR-012](DECISIONS.md)). Only the hourly and check samples are logged, not the minute readings.
 - Each sample carries a status flag: *no watering needed*, *watering triggered*, *watering OK*, *watering failed (fault)*.
-- Event records: manual watering start/stop, automatic run stopped early (and by whom), daily-limit warning raised and cleared, watering state lost, fault acknowledged (by Host or button), settings changed, calibration changed, boot, time set.
-- Until the clock is synced after a power loss, records carry uptime and an *unsynced* flag. The Host fixes them up using sequence numbers.
+- Event records: manual watering start/stop, automatic run stopped early (and by whom), daily-limit warning raised and cleared, watering state lost, fault acknowledged (by Host or button), settings changed, calibration changed, boot (with the reset reason), time set (the first set after a power cut) and time jump (a set that moves the clock more than 2 s).
+- Until the clock is set after a power cut, records carry seconds since boot and an *unsynced* flag. The Host dates them from the boot's first time set. A boot that ends in another power cut before any time set stays undated: its records keep their order and spacing, and the Host shows them as a block of unknown date ([ADR-012](DECISIONS.md)).
 
 ### AC control
 - The C6 does **not** store the AC state ([ADR-008](DECISIONS.md)). Every AC command from the Host carries the full desired state (power, mode, temperature, fan); the C6 encodes it into one IR frame, sends it and keeps nothing. Most AC protocols send the whole state in every frame anyway.

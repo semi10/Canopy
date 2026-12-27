@@ -199,7 +199,7 @@ A short press (fault acknowledge) therefore acts about 0.4 s after release. Time
 **Context**: Phase 3 adds the watering cycle of System ADR-011. Its inputs come from several tasks: the button task, the pump's timer and guard, timers, the console and, from Phase 5, BLE. Today the minute sampler has its own task that polls `pump_running()` and draws the RGB LED, and `settings_calibrate()` blocks its caller for about 10 s, which the BLE task must never do. The cycle has to be unit-tested on the PC (ADR-005) and its state kept across a reboot (System ADR-011).
 
 **Decision**:
-- **One app task with an event queue (`main/app.c`).** Every input becomes an event for it: button gestures and presses, the pump stopping, timers (the minute reading, the hourly reading, the check, a calibration step), console commands and, later, BLE commands. Timers, the button and the pump post task notification bits, which never block the sender (the pump's stop timer runs in the same esp_timer task) and cannot be lost to a full queue; commands go on a queue (task 3.6). The app task is the only caller of the pump, the RGB LED, the watering state store and, from Phase 4, the log. Commands get their result back (accepted, or refused with the reason) through a reply the caller waits on; the app task itself never waits on a caller.
+- **One app task with an event queue (`main/app.c`).** Every input becomes an event for it: button gestures and presses, the pump stopping, timers (the minute reading, the hourly reading, the check, a calibration step), console commands and, later, BLE commands. Timers, the button and the pump post task notification bits, which never block the sender (the pump's stop timer runs in the same esp_timer task) and cannot be lost to a full queue; commands go on a queue (task 3.6). The app task is the only caller of the pump, the RGB LED and the watering state store. It writes the log's watering, boot and time records; the settings module writes its own records (ADR-010, amended in the Phase 4 brainstorm). Commands get their result back (accepted, or refused with the reason) through a reply the caller waits on; the app task itself never waits on a caller.
 - **The minute sampler joins the app task.** `main/sampler.c` and its task go: the minute and hourly readings are timer events (periodic `esp_timer`s from boot), the LED is drawn by the app task, and a reading due while the pump runs is taken 2 s after the pump's stop event, with no polling. The `led` debug override stays.
 - **The pump reports each stop.** `pump_set_on_stop()` registers a callback that receives the reason: time up, stopped (`pump_stop()`), or guard (the backstop of ADR-007). It runs in the timer, guard or calling task, so it only posts an event. The pump's own limits are unchanged.
 - **A press while the pump runs.** The button detector also reports the debounced press itself (a new `GESTURE_PRESS`, at once, before any short press, hold or triple). The button callback asks the pump module whether it is running (a read, no control); if it is, it posts a "stop" event and the detector drops the rest of that press and ignores further presses until a 400 ms pause, as after a triple press (System ADR-011, rule 2). The app task then stops the pump.
@@ -222,3 +222,41 @@ A short press (fault acknowledge) therefore acts about 0.4 s after release. Time
 - **Keep the watering state in the `settings` namespace**: rejected. It changes on every run, while the settings change only from the Host, and keeping them apart keeps the settings marker's meaning (System ADR-010).
 
 **Consequences**: The app task's queue length and stack are sized in task 3.6 and checked with `tasks`. Phase 4 adds the log as one more output of the logic, and Phase 5 adds BLE commands as one more event source with the same replies.
+
+---
+
+## ADR-010: The flash log and the clock
+
+**Date**: 2026-12-27
+**Status**: Accepted (Phase 4 brainstorm)
+
+**Context**: System ADR-012 fixes the record layout, the kept clock and which time sets are logged. This ADR is how the firmware does it: where the code lives, how the ring buffer survives power cuts, who writes, and how it is tested.
+
+**Decision**:
+- **`components/flashlog/`** (ESP-IDF already has a component called `log`), in layers as ADR-005:
+  - `flashlog_record.c`, pure: encode and decode the 16-byte record, CRC-16 (CCITT).
+  - `flashlog_ring.c`, pure: the ring buffer over a small flash interface (read, write, erase a sector), so the PC tests run it on a simulated NOR flash.
+  - `flashlog.c`: the `log` partition through `esp_partition_*`, a mutex, and the API: append a record (it fills in the sequence number, the time and the *unsynced* flag), read by sequence number, the oldest and newest sequence numbers.
+- **Ring buffer**: the 256 KB partition is 64 sectors of 4 KB, each 256 slots of 16 bytes.
+  - A sector is erased only when writing enters it. The first slot then gets a *sector header* (a record with a magic value and the sector's first sequence number), written after the erase completes. A sector without a valid header is treated as blank, so an erase cut short is redone the next time writing reaches it.
+  - A record is written once into a blank slot and never rewritten. A record cut short fails its CRC and is skipped; the next record goes in the next slot.
+  - At boot one pass over the partition (about 25 ms) finds the newest valid record, and writing continues after the last slot in use in its sector. An empty log starts at sector 0 with sequence number 1.
+  - At a wrap the oldest sector goes at once: 255 records, about ten days. Each sector is erased about once a year.
+- **Writers**: any task may append; the mutex orders them. The app task writes the samples and the watering events (the watering logic's log entries, FW ADR-009, with the raw mV taken from the reading), the boot record and the time records. The settings module writes a record for each setting it stores (one per key) and for each calibration point, after the NVS write succeeds.
+- **The clock (`components/clock/`)**: `clock_set()`, `clock_now()` (Unix seconds and whether the clock is set) and the time-set rule of System ADR-012 as a pure function (first set, or a jump over 2 s). The *set* mark is a check value in `RTC_NOINIT` memory, which survives every reset but power-on. A time set is a command to the app task (console `time set` now, BLE in Phase 5): it sets the clock, writes the record if the rule says so, and feeds `WATERING_EV_CLOCK_SET` to the watering logic.
+- **Console**: `log [n]` (the newest n records, decoded), `log from <seq>`, `time`, `time set <unix>`; and for tests only, `log fill <n>` (n test records, to reach a wrap quickly) and `log erase`, both USB console only, never over BLE.
+- **PC tests**: the simulated flash behaves like NOR (a write only clears bits, an erase sets a sector to 0xFF) and can cut the power at any byte written and part-way through an erase. The tests wrap the ring several times, cut the power at every step of a write and an erase, and check that every complete record is found again, none is invented, and sequence numbers stay in order.
+
+**Reasoning**:
+- The pure ring code over a flash interface is where the power-cut cases live, and they can only be tried exhaustively on the PC.
+- A sector header written after the erase makes an interrupted erase visible without relying on the CRC of whatever the erase left behind.
+- Letting the settings module write its own records keeps the setting's id and value with the code that stores them, rather than sending each change through the app task's queue.
+
+**Alternatives considered**:
+- **ESP-IDF's `esp_log` to a file or NVS for records**: rejected. Neither gives fixed records, sequence numbers or a ring over a raw partition.
+- **A filesystem (LittleFS, SPIFFS)**: rejected. More code and more flash for a fixed-size append-only log, with its own wear and power-cut behaviour to trust.
+- **Erasing the next sector ahead of writing**: rejected. It loses a sector's worth of capacity all the time, and an erase cut short still needs detecting.
+- **Only the app task writes the log**: rejected. Every settings change would need its own command to the app task just to be logged.
+
+**Consequences**: `settings` depends on `flashlog`. The app task's stack is checked again once it writes records. Phase 5 pages records over BLE straight from `flashlog`.
+

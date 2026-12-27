@@ -24,6 +24,21 @@
 | Command | Write | Set time, acknowledge fault, manual watering start/stop, calibrate dry/wet, AC send (full state: power, mode, temperature, fan) |
 | Log | Write (request), Notify (records) | Fetch records by sequence-number range, paged |
 
+## Log record (draft, fixed in FW task 4.1)
+
+16 bytes, little-endian, the same in flash and over BLE ([ADR-012](DECISIONS.md)):
+
+| Offset | Size | Field | Meaning |
+|--------|------|-------|---------|
+| 0 | 4 | seq | Sequence number, from 1, never reused |
+| 4 | 4 | time | Unix seconds UTC; seconds since boot when *unsynced* is set |
+| 8 | 4 | data | Depends on the type: raw mV (sample), setting and value, calibration point, who acted, reset reason (boot), uptime (time set), correction in seconds (time jump) |
+| 12 | 1 | type | Sample or event kind |
+| 13 | 1 | flags | Bit 0 *unsynced*; the sample status for samples |
+| 14 | 2 | crc | CRC-16 over bytes 0-13 |
+
+Records made before the first time set of a boot are dated by the Host from that time set; a boot with none stays undated (ADR-012).
+
 ## Open questions for Phase 5
 - MTU and paging size for log transfer.
 - Command acknowledgement: write-with-response only, or a separate result notification.
