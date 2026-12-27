@@ -35,6 +35,9 @@ esp_err_t settings_set(setting_id_t id, uint16_t value, char *msg, size_t msg_le
 
 /* The settings reset flag: raised when NVS had to be erased, until cleared. */
 bool settings_reset_flag(void);
+
+/* Whether this boot found the settings lost: NVS erased, or the marker missing (a new C6). */
+bool settings_lost_at_boot(void);
 esp_err_t settings_clear_reset_flag(void);
 
 /* Calibration points are taken by the app task's calibration job (FW ADR-009) and

@@ -212,8 +212,8 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 
 ## ADR-011: Watering cycle rules
 
-**Date**: 2026-12-27
-**Status**: Accepted (Phase 3 brainstorm, each point Semion's call)
+**Date**: 2026-12-27, amended the same day (a lost watering state, Phase 3 review)
+**Status**: Accepted (Phase 3 brainstorm and review, each point Semion's call)
 
 **Context**: ADR-007 sets the safety rules and OVERVIEW the basic cycle (hourly reading, water, soak, check, fault). Phase 3 implements the cycle, which left open what happens at the daily limit, what "a day" is, what survives a reboot, when the hourly reading falls, and how manual watering, the button and setting changes fit around an automatic run. The Host shows the results, so both sides need the same rules.
 
@@ -225,6 +225,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
   - A check still due when the C6 restarts is taken one soak delay after boot, so the fault rule still applies.
   - Each run is stored with the clock time once the clock is set. Until the Host sets the clock after a boot, every stored run counts as if it had just happened (this can delay watering, never add a run); once it is set, the real ages are used.
   - Each run is stored **before** the pump starts, so a reset caused by the pump can never add an extra run.
+  - **A lost watering state raises the fault** (Phase 3 review, Semion's call). NVS can drop a corrupt page without reporting it, so the C6 keeps a marker next to the watering state, as for the settings (ADR-010). If the marker is missing at boot while the settings are intact, what was lost may have been a fault, a check due or the day's runs: the C6 raises the fault and logs *watering state lost*, and automatic watering waits for an acknowledgement. A new C6 or an erased NVS raises the *settings reset* flag instead (automatic watering is Off then). *Alternative considered: accept the loss, since the next failed check raises the fault again; rejected, as it can cost up to a day's runs on an empty tank and a reset limit.*
 - **The hourly reading runs every hour from boot**, on the C6's uptime. The first decision is one hour after boot; waterings and checks do not shift the schedule.
 - **Edge cases:**
   1. A manual watering during the soak of an automatic run keeps the check at its time. A check due while the pump runs waits until 2 s after the stop, like any reading.

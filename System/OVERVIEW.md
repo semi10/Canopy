@@ -63,7 +63,7 @@ There is no battery-backed RTC: the Host sets the clock on every connect.
 - **Settings reset:** if NVS has to be erased at boot, the C6 erases it and carries on with the defaults (automatic watering Off, no calibration, no bonds) and raises a *settings reset* flag in Status and the log ([ADR-010](DECISIONS.md)). The flag is also raised whenever the settings are found missing (lost, or a new C6).
 
 ### Fault
-- Raised when the check sample after an automatic watering is still at or below critical.
+- Raised when the check sample after an automatic watering is still at or below critical, or when the watering state kept across a reboot is found lost while the settings are intact ([ADR-011](DECISIONS.md)).
 - Sent to the Host immediately, or on the next connection.
 - While active: the RGB LED blinks red at 1 Hz and automatic watering is blocked.
 - Cleared by acknowledging from the Host or a short press of the C6 button.
@@ -95,7 +95,7 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 - Append-only ring buffer in its own 256 KB flash partition, about 2 years of data.
 - Fixed-size records: time, sequence number, raw reading, type, flags, CRC.
 - Each sample carries a status flag: *no watering needed*, *watering triggered*, *watering OK*, *watering failed (fault)*.
-- Event records: manual watering start/stop, automatic run stopped early (and by whom), daily-limit warning raised and cleared, fault acknowledged (by Host or button), settings changed, calibration changed, boot, time set.
+- Event records: manual watering start/stop, automatic run stopped early (and by whom), daily-limit warning raised and cleared, watering state lost, fault acknowledged (by Host or button), settings changed, calibration changed, boot, time set.
 - Until the clock is synced after a power loss, records carry uptime and an *unsynced* flag. The Host fixes them up using sequence numbers.
 
 ### AC control

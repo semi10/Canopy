@@ -24,6 +24,7 @@ static SemaphoreHandle_t s_lock;
 static settings_t s_cur;
 static nvs_handle_t s_nvs;
 static bool s_reset_flag;
+static bool s_lost_at_boot;
 
 static void say(char *msg, size_t len, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 static void say(char *msg, size_t len, const char *fmt, ...)
@@ -74,6 +75,7 @@ esp_err_t settings_init(void)
         ESP_LOGW(TAG, "No settings marker in NVS (a new C6, or NVS lost its data): "
                       "raising the settings reset flag");
     }
+    s_lost_at_boot = erased || lost;
     if (erased || lost) {
         /* The flag first, then the marker: a power cut in between keeps the flag. */
         ESP_RETURN_ON_ERROR(write_key(KEY_RESET_FLAG, 1), TAG, "reset flag");
@@ -159,6 +161,11 @@ esp_err_t settings_set(setting_id_t id, uint16_t value, char *msg, size_t msg_le
     esp_err_t err = set_locked(id, value, msg, msg_len);
     xSemaphoreGive(s_lock);
     return err;
+}
+
+bool settings_lost_at_boot(void)
+{
+    return s_lost_at_boot;
 }
 
 bool settings_reset_flag(void)
