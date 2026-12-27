@@ -83,7 +83,8 @@ static struct {
     bool dry;
     int n;
     uint16_t mv[MOISTURE_CAL_SAMPLES];
-    reply_t *reply;
+    uint32_t done;
+    bool ok;
     char result[sizeof s_status.cal_result];
 } s_cal;
 
@@ -180,6 +181,8 @@ static void publish(void)
                         (!s_reading.read_ok || s_reading.status == MOISTURE_PCT_OUT_OF_RANGE);
     st.blockers = watering_blockers(&s_w, &now, &s_set, out_of_range);
     st.cal_running = s_cal.active;
+    st.cal_done = s_cal.done;
+    st.cal_ok = s_cal.ok;
     memcpy(st.cal_result, s_cal.result, sizeof st.cal_result);
     portENTER_CRITICAL(&s_mux);
     s_status = st;
@@ -201,6 +204,7 @@ static void log_entry(const watering_log_t *e)
     case WATERING_LOG_WARNING_RAISED:
     case WATERING_LOG_GUARD_STOP:
     case WATERING_LOG_PUMP_FAILED:
+    case WATERING_LOG_STATE_LOST:
         ESP_LOGW(TAG_W, "%s", watering_log_name(e->type));
         break;
     default:
@@ -338,13 +342,8 @@ static void cal_finish(esp_err_t err, const char *fmt, ...)
     ESP_LOG_LEVEL_LOCAL(err == ESP_OK ? ESP_LOG_INFO : ESP_LOG_WARN, TAG, "Calibration: %s",
                         s_cal.result);
     s_cal.active = false;
-    reply_t *rp = s_cal.reply;
-    s_cal.reply = NULL;
-    if (rp) {
-        rp->err = err;
-        say(rp->msg, rp->len, "%s", s_cal.result);
-        xSemaphoreGive(rp->done);
-    }
+    s_cal.ok = err == ESP_OK;
+    s_cal.done++;
     if (err == ESP_OK) {
         s_due_minute = true; /* the LED follows the new calibration */
     }
@@ -413,7 +412,10 @@ static void cal_start(const cmd_t *c)
     s_cal.active = true;
     s_cal.dry = c->dry;
     s_cal.n = 0;
-    s_cal.reply = c->reply;
+    c->reply->err = ESP_OK;
+    say(c->reply->msg, c->reply->len, "%s point: taking %d readings 1 s apart", name,
+        MOISTURE_CAL_SAMPLES);
+    xSemaphoreGive(c->reply->done); /* the result comes through the status */
     esp_timer_start_periodic(s_t_cal, 1000 * 1000);
     cal_step(); /* the first reading now, then one a second */
 }
@@ -445,7 +447,7 @@ static void handle_cmd(const cmd_t *c)
     switch (c->type) {
     case CMD_CALIBRATE:
         cal_start(c);
-        return; /* the job replies when it ends */
+        return; /* it replies itself */
     case CMD_WATER_START:
         r = feed((watering_event_t){.type = WATERING_EV_MANUAL_START, .by = c->by});
         if (r == WATERING_OK) {
@@ -526,7 +528,12 @@ static void app_task(void *arg)
     if (err != ESP_OK) {
         ESP_LOGE(TAG_W, "Loading the watering state failed (%s): starting with none",
                  esp_err_to_name(err));
-        sv = (watering_saved_t){0};
+        sv = (watering_saved_t){.lost = true};
+    }
+    if (sv.lost && settings_lost_at_boot()) {
+        /* A new C6 or an erased NVS: there was no state to lose, automatic watering is
+         * Off, and the settings reset flag already tells the Host. */
+        sv.lost = false;
     }
     watering_now_t now = now_wt();
     watering_out_t out;
@@ -535,6 +542,11 @@ static void app_task(void *arg)
              s_w.fault ? "RAISED" : "none", s_w.warning ? "RAISED" : "none",
              s_w.check_due ? "due" : "none", watering_runs_24h(&s_w, &now));
     apply(&out);
+    watering_get_saved(&s_w, &sv);
+    err = watering_store_save(&sv); /* writes the marker if it is missing */
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG_W, "Saving the watering state failed: %s", esp_err_to_name(err));
+    }
 
     pump_set_on_stop(on_pump_stop);
     s_periodic_start_us = esp_timer_get_time();
@@ -609,8 +621,8 @@ static esp_err_t send_cmd(cmd_t c, char *msg, size_t len)
     c.reply = &rp;
     xQueueSend(s_cmds, &c, portMAX_DELAY);
     notify(BIT_CMD);
-    /* The app task always replies (a calibration job within about 10 s), and the reply
-     * lives on this stack, so wait for it however long it takes. */
+    /* The app task always replies, within milliseconds, and the reply lives on this
+     * stack, so wait for it however long it takes. */
     xSemaphoreTake(rp.done, portMAX_DELAY);
     vSemaphoreDelete(rp.done);
     return rp.err;

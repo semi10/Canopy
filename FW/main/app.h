@@ -49,6 +49,8 @@ typedef struct {
     uint8_t runs_24h, per_day;
     uint32_t blockers;     /* WATERING_BLOCK_* */
     bool cal_running;
+    uint32_t cal_done;     /* calibration jobs finished since boot: a caller waits for it to change */
+    bool cal_ok;           /* the last job stored its point */
     char cal_result[112];  /* the last calibration's result, "" if none since boot */
 } app_status_t;
 
@@ -60,14 +62,17 @@ esp_err_t app_start(void);
 void app_status(app_status_t *out);
 
 /*
- * Commands, from any task but the app task. Each waits for the app task's answer:
- * ESP_OK, or ESP_ERR_INVALID_STATE / ESP_ERR_INVALID_ARG / ESP_FAIL with the reason
- * in msg. msg (may be NULL) also says what was done.
+ * Commands, from any task but the app task. Each waits for the app task's answer,
+ * which comes within milliseconds: ESP_OK, or ESP_ERR_INVALID_STATE /
+ * ESP_ERR_INVALID_ARG / ESP_FAIL with the reason in msg. msg (may be NULL) also says
+ * what was done.
  */
 esp_err_t app_water_start(watering_by_t by, char *msg, size_t len);
 esp_err_t app_water_stop(watering_by_t by, char *msg, size_t len);
 esp_err_t app_ack(watering_by_t by, char *msg, size_t len);
-/* Takes about 10 s; the app task stays free meanwhile. */
+/* Start a calibration job and return at once (Phase 3 review): ESP_OK when it started,
+ * or refused with the reason. The job takes about 10 s; its end shows in app_status():
+ * cal_done goes up, with cal_ok and cal_result. The caller is never held meanwhile. */
 esp_err_t app_calibrate(bool dry, char *msg, size_t len);
 
 /* A setting changed: take a reading now, so the LED and Status follow at once. */

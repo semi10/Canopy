@@ -266,6 +266,11 @@ void watering_init(watering_t *w, const watering_saved_t *saved, const watering_
     for (int i = 0; i < WATERING_RUN_SLOTS; i++) {
         w->run[i].clock_s = saved->run[i];
     }
+    if (saved->lost) {
+        w->fault = true;
+        out->save = true;
+        add_log(out, WATERING_LOG_STATE_LOST, WATERING_BY_C6);
+    }
     if (w->check_due) {
         /* A check still due, or a run cut short by a reset: one soak delay from now. */
         w->check_timer = true;
@@ -334,6 +339,7 @@ const char *watering_log_name(watering_log_type_t t)
     case WATERING_LOG_MANUAL_STOP: return "manual watering stopped";
     case WATERING_LOG_GUARD_STOP: return "pump guard stopped the run late";
     case WATERING_LOG_PUMP_FAILED: return "pump refused to start";
+    case WATERING_LOG_STATE_LOST: return "watering state lost, fault raised";
     }
     return "?";
 }

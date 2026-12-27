@@ -596,6 +596,31 @@ static void test_reset_during_an_automatic_run_still_checks(void)
     TEST_ASSERT_EQUAL(1, watering_runs_24h(&w, &now));
 }
 
+/* Phase 3 review: NVS can drop the state without an error, so its loss raises the fault. */
+static void test_lost_state_raises_the_fault(void)
+{
+    watering_saved_t sv = {.lost = true};
+    reboot(sv);
+    TEST_ASSERT_TRUE(w.fault);
+    TEST_ASSERT_TRUE(out.save);
+    TEST_ASSERT_TRUE(logged(WATERING_LOG_STATE_LOST));
+    TEST_ASSERT_TRUE(saved().fault);
+    at(now.up_ms + HOUR_MS);
+    hourly(30);
+    TEST_ASSERT_EQUAL(0, out.pump_start_ms); /* blocked until acknowledged */
+    cmd(WATERING_EV_ACK, WATERING_BY_BUTTON);
+    at(now.up_ms + HOUR_MS);
+    hourly(30);
+    TEST_ASSERT_NOT_EQUAL(0, out.pump_start_ms);
+}
+
+static void test_state_kept_is_not_lost(void)
+{
+    reboot(saved());
+    TEST_ASSERT_FALSE(w.fault);
+    TEST_ASSERT_FALSE(logged(WATERING_LOG_STATE_LOST));
+}
+
 static void test_stored_run_counts_from_boot_until_the_clock_is_set(void)
 {
     now.clock_s = CLOCK0;
@@ -720,6 +745,8 @@ int main(void)
     RUN_TEST(test_state_survives_a_reboot);
     RUN_TEST(test_check_due_at_boot_is_one_soak_delay_after_boot);
     RUN_TEST(test_reset_during_an_automatic_run_still_checks);
+    RUN_TEST(test_lost_state_raises_the_fault);
+    RUN_TEST(test_state_kept_is_not_lost);
     RUN_TEST(test_stored_run_counts_from_boot_until_the_clock_is_set);
     RUN_TEST(test_stored_run_by_clock_keeps_counting_when_recent);
     RUN_TEST(test_run_before_the_clock_counts_from_boot_after_a_reboot);

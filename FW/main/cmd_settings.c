@@ -9,6 +9,8 @@
 #include "cmd.h"
 #include "esp_check.h"
 #include "esp_console.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "moisture_cal.h"
 #include "app.h"
 #include "settings.h"
@@ -101,16 +103,31 @@ static int cmd_calibrate(int argc, char **argv)
 {
     if (argc == 2 && (strcmp(argv[1], "dry") == 0 || strcmp(argv[1], "wet") == 0)) {
         bool dry = strcmp(argv[1], "dry") == 0;
-        printf("Taking the %s point: %d readings 1 s apart (about %d s), keep the sensor still...\n",
-               argv[1], MOISTURE_CAL_SAMPLES, MOISTURE_CAL_SAMPLES);
+        app_status_t st;
+        app_status(&st);
+        uint32_t done = st.cal_done;
         char msg[128];
         esp_err_t err = app_calibrate(dry, msg, sizeof msg); /* a job in the app task (FW ADR-009) */
-        printf("%s\n", msg);
-        return err == ESP_OK ? 0 : 1;
+        if (err != ESP_OK) {
+            printf("%s\n", msg);
+            return 1;
+        }
+        printf("%s (about %d s), keep the sensor still...\n", msg, MOISTURE_CAL_SAMPLES);
+        /* The job never holds its caller; the console waits for its end in the status. */
+        for (int i = 0; i < 300 && st.cal_done == done; i++) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            app_status(&st);
+        }
+        if (st.cal_done == done) {
+            printf("No result after 30 s: see `status`\n");
+            return 1;
+        }
+        printf("%s\n", st.cal_result);
+        return st.cal_ok ? 0 : 1;
     }
     printf("usage:\n"
-           "  calibrate dry   sensor in dry air or bone-dry soil: stored as 0 %%\n"
-           "  calibrate wet   sensor in water or soaked soil: stored as 100 %%\n"
+           "  calibrate dry   the pot's soil when truly dry: stored as 0 %%\n"
+           "  calibrate wet   the soil after a thorough watering, drained: stored as 100 %%\n"
            "  (`set cal_dry_mv 0` / `set cal_wet_mv 0` clears a point)\n");
     return 1;
 }

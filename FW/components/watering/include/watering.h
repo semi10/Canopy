@@ -100,6 +100,7 @@ typedef enum {
     WATERING_LOG_MANUAL_STOP,       /* by (WATERING_BY_C6: it ran its time) */
     WATERING_LOG_GUARD_STOP,        /* the pump's guard ended a run, late */
     WATERING_LOG_PUMP_FAILED,       /* the pump refused to start */
+    WATERING_LOG_STATE_LOST,        /* the saved state was lost: fault raised */
 } watering_log_type_t;
 
 typedef struct {
@@ -128,6 +129,7 @@ typedef struct {
     bool warning;   /* the daily-limit warning */
     bool check_due; /* set when an automatic run starts, cleared by its check or an early stop */
     uint32_t run[WATERING_RUN_SLOTS]; /* WATERING_RUN_EMPTY, _BEFORE_CLOCK, or clock time */
+    bool lost; /* not stored: set at load when the state was lost (Phase 3 review) */
 } watering_saved_t;
 
 typedef enum {
@@ -154,6 +156,8 @@ typedef struct {
 /*
  * Start from the saved state at boot. A check still due is set for one soak
  * delay from now (System ADR-011). Pass zeroes for a C6 with nothing saved.
+ * saved->lost raises the fault: what was lost may have been a fault, a check
+ * due or the day's runs, so automatic watering waits for an acknowledgement.
  */
 void watering_init(watering_t *w, const watering_saved_t *saved, const watering_now_t *now,
                    const settings_t *s, watering_out_t *out);
