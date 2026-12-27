@@ -64,3 +64,6 @@ target_include_directories(test_watering PRIVATE ${FW}/components/watering/inclu
 canopy_test(test_flashlog test_flashlog.c ${FW}/components/flashlog/flashlog_record.c
             ${FW}/components/flashlog/flashlog_ring.c)
 target_include_directories(test_flashlog PRIVATE ${FW}/components/flashlog/include)
+
+canopy_test(test_clock test_clock.c ${FW}/components/clock/clock_rule.c)
+target_include_directories(test_clock PRIVATE ${FW}/components/clock/include)

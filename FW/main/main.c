@@ -4,6 +4,7 @@
  */
 #include "app_console.h"
 #include "button.h"
+#include "clock.h"
 #include "canopy_ble.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
@@ -25,7 +26,9 @@ void app_main(void)
 
     /* Starts NVS too (erasing it if unusable, System ADR-010): before BLE, which keeps bonds there. */
     ESP_ERROR_CHECK(settings_init());
+    ESP_ERROR_CHECK(clock_init()); /* restores the clock after a reset other than a power cut */
     ESP_ERROR_CHECK(flashlog_init()); /* before anything writes a record */
+    flashlog_set_time_source(clock_log_time);
     ESP_ERROR_CHECK(leds_init());
     ESP_ERROR_CHECK(ir_init());
     ESP_ERROR_CHECK(moisture_init());

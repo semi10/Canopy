@@ -5,12 +5,14 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "clock.h"
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
+#include "flashlog.h"
 #include "freertos/task.h"
 #include "leds.h"
 #include "moisture.h"
@@ -47,6 +49,7 @@ typedef enum {
     CMD_WATER_STOP,
     CMD_ACK,
     CMD_CALIBRATE,
+    CMD_TIME_SET,
 } cmd_type_t;
 
 typedef struct {
@@ -60,6 +63,7 @@ typedef struct {
     cmd_type_t type;
     watering_by_t by;
     bool dry;
+    uint32_t unix_s;
     reply_t *reply;
 } cmd_t;
 
@@ -120,8 +124,11 @@ static void on_pump_stop(pump_end_t end)
 
 static watering_now_t now_wt(void)
 {
-    /* The clock is set by the Host from Phase 4/5; until then there is none. */
-    return (watering_now_t){.up_ms = (uint64_t)esp_timer_get_time() / 1000u, .clock_s = 0};
+    watering_now_t now = {.up_ms = (uint64_t)esp_timer_get_time() / 1000u};
+    if (!clock_now(&now.clock_s)) {
+        now.clock_s = 0; /* not set: stored runs count from boot (System ADR-011) */
+    }
+    return now;
 }
 
 static bool pump_busy(void)
@@ -420,6 +427,45 @@ static void cal_start(const cmd_t *c)
     cal_step(); /* the first reading now, then one a second */
 }
 
+/* ---- the clock ---- */
+
+/* Set the clock, write the time record the rule asks for (System ADR-012), and let
+ * the watering logic give its runs their real ages. Replies itself. */
+static void time_set(const cmd_t *c)
+{
+    reply_t *rp = c->reply;
+    uint32_t up_s = clock_uptime_s();
+    clock_set_result_t r = clock_set(c->unix_s);
+    rp->err = ESP_OK;
+    esp_err_t lerr = ESP_OK;
+    switch (r.kind) {
+    case CLOCK_SET_REFUSED:
+        rp->err = ESP_ERR_INVALID_ARG;
+        say(rp->msg, rp->len, "Refused: %lu is before 2026-01-01 (Unix seconds, UTC)",
+            (unsigned long)c->unix_s);
+        xSemaphoreGive(rp->done);
+        return;
+    case CLOCK_SET_FIRST:
+        lerr = flashlog_append(FLASHLOG_TIME_SET, 0, up_s, NULL);
+        say(rp->msg, rp->len, "Clock set at %lu s since boot (logged)", (unsigned long)up_s);
+        ESP_LOGI(TAG, "Clock set at %lu s since boot", (unsigned long)up_s);
+        break;
+    case CLOCK_SET_JUMP:
+        lerr = flashlog_append(FLASHLOG_TIME_JUMP, 0, (uint32_t)r.correction_s, NULL);
+        say(rp->msg, rp->len, "Clock moved %+ld s (logged as a jump)", (long)r.correction_s);
+        ESP_LOGW(TAG, "Clock moved %+ld s", (long)r.correction_s);
+        break;
+    case CLOCK_SET_ADJUST:
+        say(rp->msg, rp->len, "Clock adjusted by %+lld ms (not logged)", (long long)r.correction_ms);
+        break;
+    }
+    if (lerr != ESP_OK) {
+        ESP_LOGE(TAG, "Writing the time record failed: %s", esp_err_to_name(lerr));
+    }
+    xSemaphoreGive(rp->done);
+    feed((watering_event_t){.type = WATERING_EV_CLOCK_SET, .by = c->by});
+}
+
 /* ---- commands and the button ---- */
 
 static esp_err_t refusal_err(watering_refusal_t r)
@@ -447,6 +493,9 @@ static void handle_cmd(const cmd_t *c)
     switch (c->type) {
     case CMD_CALIBRATE:
         cal_start(c);
+        return; /* it replies itself */
+    case CMD_TIME_SET:
+        time_set(c);
         return; /* it replies itself */
     case CMD_WATER_START:
         r = feed((watering_event_t){.type = WATERING_EV_MANUAL_START, .by = c->by});
@@ -646,6 +695,11 @@ esp_err_t app_ack(watering_by_t by, char *msg, size_t len)
 esp_err_t app_calibrate(bool dry, char *msg, size_t len)
 {
     return send_cmd((cmd_t){.type = CMD_CALIBRATE, .dry = dry}, msg, len);
+}
+
+esp_err_t app_time_set(uint32_t unix_s, watering_by_t by, char *msg, size_t len)
+{
+    return send_cmd((cmd_t){.type = CMD_TIME_SET, .unix_s = unix_s, .by = by}, msg, len);
 }
 
 void app_settings_changed(void)
