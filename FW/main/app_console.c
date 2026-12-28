@@ -85,5 +85,7 @@ esp_err_t app_console_start(void)
     ESP_RETURN_ON_ERROR(cmd_pump_register(), TAG, "pump commands");
     ESP_RETURN_ON_ERROR(cmd_settings_register(), TAG, "settings commands");
     ESP_RETURN_ON_ERROR(cmd_water_register(), TAG, "water commands");
+    ESP_RETURN_ON_ERROR(cmd_log_register(), TAG, "log commands");
+    ESP_RETURN_ON_ERROR(cmd_time_register(), TAG, "time commands");
     return esp_console_start_repl(repl);
 }

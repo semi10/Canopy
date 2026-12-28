@@ -6,6 +6,7 @@
 
 #include "esp_check.h"
 #include "esp_log.h"
+#include "flashlog.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "nvs.h"
@@ -25,6 +26,23 @@ static settings_t s_cur;
 static nvs_handle_t s_nvs;
 static bool s_reset_flag;
 static bool s_lost_at_boot;
+
+/* The record of a stored change (FW ADR-009, amended in the Phase 4 brainstorm): the
+ * settings module writes its own, after the NVS write succeeded (PROTOCOL.md, Log record). */
+static void log_setting(setting_id_t id, uint16_t value)
+{
+    esp_err_t err;
+    if (id == SETTING_CAL_DRY_MV || id == SETTING_CAL_WET_MV) {
+        uint32_t wet = id == SETTING_CAL_WET_MV ? 1u : 0u;
+        err = flashlog_append(FLASHLOG_CALIBRATION, 0, wet | ((uint32_t)value << 16), NULL);
+    } else {
+        err = flashlog_append(FLASHLOG_SETTING, 0, (uint32_t)id | ((uint32_t)value << 16), NULL);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Writing the log record of %s failed: %s", setting_info(id)->key,
+                 esp_err_to_name(err));
+    }
+}
 
 static void say(char *msg, size_t len, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 static void say(char *msg, size_t len, const char *fmt, ...)
@@ -77,6 +95,10 @@ esp_err_t settings_init(void)
     }
     s_lost_at_boot = erased || lost;
     if (erased || lost) {
+        esp_err_t lerr = flashlog_append(FLASHLOG_SETTINGS_RESET, 0, erased ? 1u : 0u, NULL);
+        if (lerr != ESP_OK) {
+            ESP_LOGE(TAG, "Writing the settings reset record failed: %s", esp_err_to_name(lerr));
+        }
         /* The flag first, then the marker: a power cut in between keeps the flag. */
         ESP_RETURN_ON_ERROR(write_key(KEY_RESET_FLAG, 1), TAG, "reset flag");
         ESP_RETURN_ON_ERROR(write_key(KEY_MARKER, 1), TAG, "marker");
@@ -101,7 +123,9 @@ esp_err_t settings_init(void)
         if (reset & (1u << i)) {
             const char *key = setting_info((setting_id_t)i)->key;
             ESP_LOGW(TAG, "%s was invalid: back to %u", key, s_cur.v[i]);
-            write_key(key, s_cur.v[i]); /* so it is not reported again on every boot */
+            if (write_key(key, s_cur.v[i]) == ESP_OK) { /* so it is not reported again on every boot */
+                log_setting((setting_id_t)i, s_cur.v[i]);
+            }
         }
     }
 
@@ -149,7 +173,11 @@ static esp_err_t set_locked(setting_id_t id, uint16_t value, char *msg, size_t l
         say(msg, len, "%s not stored: %s", key, esp_err_to_name(err));
         return err;
     }
+    bool changed = s_cur.v[id] != value;
     s_cur = next;
+    if (changed) {
+        log_setting(id, value);
+    }
     say(msg, len, "%s = %u", key, value);
     ESP_LOGI(TAG, "%s = %u", key, value);
     return ESP_OK;

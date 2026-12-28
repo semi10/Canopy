@@ -75,6 +75,11 @@ esp_err_t app_ack(watering_by_t by, char *msg, size_t len);
  * cal_done goes up, with cal_ok and cal_result. The caller is never held meanwhile. */
 esp_err_t app_calibrate(bool dry, char *msg, size_t len);
 
+/* Set the clock (Unix seconds, UTC): console `time set`, BLE in Phase 5. Writes a
+ * time record when System ADR-012 says so, and the watering logic then counts the
+ * stored runs by their real ages. ESP_ERR_INVALID_ARG for a time before 2026. */
+esp_err_t app_time_set(uint32_t unix_s, watering_by_t by, char *msg, size_t len);
+
 /* A setting changed: take a reading now, so the LED and Status follow at once. */
 void app_settings_changed(void);
 

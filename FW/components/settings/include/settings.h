@@ -17,7 +17,8 @@
 #include "settings_rules.h"
 
 /* Start NVS (erasing it if unusable), then load and check every setting.
- * Call before anything else that uses NVS (BLE bonds). */
+ * Call before anything else that uses NVS (BLE bonds), and after flashlog_init:
+ * a reset and a setting put back to its default at load are logged. */
 esp_err_t settings_init(void);
 
 /* A copy of the current settings. */
@@ -32,6 +33,8 @@ uint16_t settings_value(setting_id_t id);
  * error if NVS fails, in which case nothing changes.
  */
 esp_err_t settings_set(setting_id_t id, uint16_t value, char *msg, size_t msg_len);
+/* A stored value that differs from the old one writes a log record: a setting, or a
+ * calibration point (0 = cleared). */
 
 /* The settings reset flag: raised when NVS had to be erased, until cleared. */
 bool settings_reset_flag(void);
