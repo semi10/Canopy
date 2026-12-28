@@ -4,9 +4,10 @@
 
 ## Principles
 - GATT peripheral on the C6; the Host and the future phone app are centrals.
-- Only bonded devices may connect. New bonds only during the 1-minute pairing window (triple press).
+- Nothing can be read, written or subscribed to until the link is encrypted with a stored bond; outside the pairing window a connection not encrypted within 5 s is dropped. New bonds only during the 1-minute pairing window (triple press). ADR-013.
 - All values are little-endian with fixed layouts. Every characteristic payload starts with a 1-byte layout version.
-- Moisture is always sent as % (0-100). Raw readings never go over BLE.
+- Moisture is sent as % (0-100, with a flag for no valid %) and as raw mV (ADR-013).
+- Every command and settings change carries a number chosen by the client; the C6 answers that client with the number, OK or a reason code, and the limit involved if any (ADR-013).
 - Up to 2 simultaneous connections. Notifications go to every subscribed client.
 
 ## Advertising
@@ -43,7 +44,7 @@ CRC-16/CCITT-FALSE: polynomial 0x1021, initial value 0xFFFF, no reflection, no f
 
 | Type | Name | data |
 |------|------|------|
-| 1 | Sample (hourly or check reading) | raw mV (0: the read failed); the status in flags bits 1-3 |
+| 1 | Sample (hourly or check reading) | bytes 0-1 raw mV (0: the read failed); from FW task 5.4 byte 2 the %, byte 3 bit 0 set when that % is valid (ADR-013); the status in flags bits 1-3 |
 | 2 | Boot | reset reason (below) |
 | 3 | Time set (the clock went from unset to set) | seconds since boot at the set; *time* is the clock |
 | 4 | Time jump (a set moved the clock more than 2 s) | correction in seconds, signed (i32) |
@@ -72,6 +73,5 @@ A fault is raised by a sample with status 6, or by type 16. Setting ids are draf
 Records made before the first time set of a boot are dated by the Host from that time set; a boot with none stays undated (ADR-012).
 
 ## Open questions for Phase 5
-- MTU and paging size for log transfer.
-- Command acknowledgement: write-with-response only, or a separate result notification.
+- Byte layouts, UUIDs, reason codes and the log batch format (FW task 5.1; the rules are in ADR-013).
 - AC command layout, which depends on the AC's protocol.

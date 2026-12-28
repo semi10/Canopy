@@ -68,10 +68,13 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 **Done when**: records survive power cuts and wrap correctly.
 
 ## Phase 5: BLE
-- [ ] 5.1 Implement the GATT service per `System/PROTOCOL.md` v1
-- [ ] 5.2 Bonding, 1-minute pairing window, 2 connections, blue LED states
-- [ ] 5.3 Status notifications, settings, commands, paged log transfer with % conversion. From the Phase 2 review: a change of several settings is checked as a whole, then its keys are written in an order where every step passes the rules (FW ADR-008); Status carries every reason there is no valid % as its own flag (not calibrated, out of range), since one can hide the other. From the Phase 3 review: Status is filled from `app_status()` (fault, warning, pump and run kind, blockers from `watering_blockers()`, the last calibration's result); a calibration command returns at once and its result arrives in Status (`cal_done`, `cal_ok`, `cal_result`). From the Phase 4 review: Status carries *log unavailable* from `flashlog_available()`; the reformat command (`flashlog_reinit()`, refused unless the log is unavailable) runs off the BLE host task, as its erase holds the caller; log paging stops with an error on a read error (`flashlog_read()` returns -1)
-- [ ] 5.4 Fault pushed on raise and on connect
+- [x] 5.0 Brainstorm. Done 2026-12-28: System ADR-013 (moisture as % and raw mV; the % stored in each log sample; up to 4 bonds; unknown devices dropped after 5 s; numbered commands answered with codes; the Host keeps a copy of the log; Windows pairing tested first), each main point Semion's call
+- [ ] 5.1 Write `System/PROTOCOL.md` v1: UUIDs, byte layouts, reason codes, log batches. Check: Semion reviews it; it covers every item of 5.3, 5.4 and OVERVIEW
+- [ ] 5.2 Pairing with a minimal Status: connectable advertising with the service UUID, bonding, 1-minute pairing window, the 5 s rule, up to 4 bonds with the least recently connected replaced, 2 connections, blue LED states, a console command to list and clear the bonds. Check: pairing from Linux, then **from Windows (Semion, with Host 5.3) before 5.3 starts**; refused outside the window; the bond survives a restart
+- [ ] 5.3 Full Status with notifications, settings, and commands with their results (System ADR-013). From the Phase 2 review: a change of several settings is checked as a whole, then its keys are written in an order where every step passes the rules (FW ADR-008); Status carries every reason there is no valid % as its own flag (not calibrated, out of range), since one can hide the other. From the Phase 3 review: Status is filled from `app_status()` (fault, warning, pump and run kind, blockers from `watering_blockers()`, the last calibration's result); a calibration command returns at once and its result arrives in Status (`cal_done`, `cal_ok`, `cal_result`). From the Phase 4 review: Status carries *log unavailable* from `flashlog_available()`; the reformat command (`flashlog_reinit()`, refused unless the log is unavailable) runs off the BLE host task, as its erase holds the caller; log paging (5.4) stops with an error on a read error (`flashlog_read()` returns -1)
+- [ ] 5.4 Log transfer in batches from a sequence number on, and the % stored in each log sample (System ADR-013). Check: a full log fetched without holes, and only the new records on the next fetch
+- [ ] 5.5 Fault pushed on raise and on connect
+- [ ] 5.6 Phase 5 architecture review
 
 **Done when**: every feature can be driven from `canopy-cli`.
 
@@ -91,5 +94,5 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 | 2. Moisture model | Done | 2026-12-26 | 2026-12-26 |
 | 3. Watering logic | Done | 2026-12-27 | 2026-12-27 |
 | 4. Log and time | Done | 2026-12-27 | 2026-12-28 |
-| 5. BLE | Not started | | |
+| 5. BLE | In progress | 2026-12-28 | |
 | 6. IR AC | Not started | | |
