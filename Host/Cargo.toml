@@ -26,4 +26,4 @@ futures = "0.3.34"
 uuid = "1"
 # pairing (btleplug has none): the versions btleplug itself uses
 bluez-async = "0.9.1"
-windows = { version = "0.62.2", features = ["Devices_Bluetooth", "Devices_Enumeration", "Foundation"] }
+windows = { version = "0.62.2", features = ["Devices_Bluetooth", "Devices_Bluetooth_GenericAttributeProfile", "Devices_Enumeration", "Foundation", "Foundation_Collections"] }

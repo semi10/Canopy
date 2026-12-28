@@ -11,6 +11,8 @@ use btleplug::platform::Peripheral;
 use btleplug::platform::{Adapter, Manager};
 use futures::StreamExt;
 
+#[cfg(target_os = "windows")]
+pub mod diagnose;
 pub mod pairing;
 pub mod session;
 pub use session::{Event, Session};
@@ -30,6 +32,8 @@ pub enum Error {
     Scan(String),
     #[error("pairing failed: {0}")]
     Pairing(String),
+    #[error("the lookup failed: {0}")]
+    Diagnose(String),
     #[error("{0} took too long")]
     Timeout(&'static str),
     #[error("the device lacks a Canopy characteristic: is its firmware up to date?")]

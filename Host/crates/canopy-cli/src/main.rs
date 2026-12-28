@@ -40,6 +40,8 @@ enum Command {
     Pair,
     /// Forget the C6 on this computer (Windows; the C6 keeps its side of the bond)
     Unpair,
+    /// Show what Windows finds on the C6, step by step (Windows only). Changes nothing
+    Diagnose,
     /// Show what the C6 is doing
     Status {
         /// Stay connected this many seconds and show every change
@@ -118,6 +120,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         Command::Scan { seconds, all } => scan(seconds, all).await,
         Command::Pair => pair().await,
         Command::Unpair => unpair().await,
+        Command::Diagnose => diagnose().await,
         Command::Status { watch } => status(watch).await,
         Command::Settings => settings().await,
         Command::Set {
@@ -208,6 +211,18 @@ async fn unpair() -> anyhow::Result<ExitCode> {
     pairing::unpair(p.address()).await?;
     println!("Unpaired on this computer.");
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(target_os = "windows")]
+async fn diagnose() -> anyhow::Result<ExitCode> {
+    let p = find().await?;
+    canopy_ble::diagnose::run(p.address()).await?;
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(not(target_os = "windows"))]
+async fn diagnose() -> anyhow::Result<ExitCode> {
+    anyhow::bail!("only on Windows")
 }
 
 async fn open() -> anyhow::Result<Session> {
