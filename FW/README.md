@@ -93,11 +93,11 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `time` | The clock (UTC, to the millisecond) or *Not set*, the uptime, the last reset reason, and whether the clock was kept across it ([ADR-010](DECISIONS.md)) |
 | `time set <unix>` | Set the clock to Unix seconds UTC (on Linux `date +%s`), as the Host will over BLE: the first set after a power cut writes a *time set* record, a move over 2 s a *time jump* record; a time before 2026 is refused |
 | `ble` | The connections, the pairing window, and the bonds, the most recently connected first |
-| `ble pair` | Open the 1-minute pairing window, as a triple press does |
+| `ble pair` | Open the pairing window (until a device pairs, 1 minute at most), as a triple press does |
 | `ble clear yes` | Drop every connection and delete every bond; each device must pair again (System ADR-013) |
 | `restart` | Reboot |
 
-Button: a short press acknowledges the fault, a 2 s hold starts manual watering, and any press while the pump runs stops it at once (System ADR-011). A triple press opens the 1-minute pairing window. The watering cycle logs under the tag `watering`, the readings under `app`.
+Button: a short press acknowledges the fault, a 2 s hold starts manual watering, and any press while the pump runs stops it at once (System ADR-011). A triple press opens the pairing window until a device pairs, 1 minute at most. The watering cycle logs under the tag `watering`, the readings under `app`.
 
 After a crash the C6 stores a core dump and reboots; `coredump` on the console confirms it. To decode it, leave the monitor and run `idf.py -p $CANOPY_PORT coredump-info` with the same build (it needs the matching `build/canopy.elf`).
 

@@ -32,6 +32,18 @@ static void test_touch_moves_to_the_front(void)
     TEST_ASSERT_FALSE(bond_list_touch(&l, &d)); /* already first: nothing to save */
 }
 
+/* The C6 closes the pairing window for a device not on the list: a new one, or one
+ * whose old bond was removed because it pairs again. */
+static void test_has_tells_a_new_pairing_from_a_reconnect(void)
+{
+    bond_list_t l = with(2);
+    bond_id_t known = dev(1), other = dev(3);
+    TEST_ASSERT_TRUE(bond_list_has(&l, &known));
+    TEST_ASSERT_FALSE(bond_list_has(&l, &other));
+    TEST_ASSERT_TRUE(bond_list_remove(&l, &known));
+    TEST_ASSERT_FALSE(bond_list_has(&l, &known));
+}
+
 static void test_four_bonds_drop_none(void)
 {
     bond_list_t l = with(4);
@@ -98,6 +110,7 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_touch_moves_to_the_front);
+    RUN_TEST(test_has_tells_a_new_pairing_from_a_reconnect);
     RUN_TEST(test_four_bonds_drop_none);
     RUN_TEST(test_fifth_drops_the_least_recent);
     RUN_TEST(test_a_connected_device_is_never_dropped);

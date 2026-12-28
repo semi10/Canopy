@@ -59,7 +59,7 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 ## ADR-003: Our own pairing code beside btleplug
 
 **Date**: 2026-12-28
-**Status**: Accepted (Host task 5.3; Windows not tested yet)
+**Status**: Accepted (Host task 5.3; tested on Windows 11)
 
 **Context**: `btleplug` 0.13.6 scans, connects, reads and writes, but has no pairing on any system.
 
@@ -69,4 +69,4 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 - **Pair in the system's Bluetooth settings**: rejected as the only way. The app could not guide the user through it. It stays possible.
 - **WinRT directly for everything**: rejected for now. It would not run on Linux, where development happens.
 
-**Consequences**: The Windows code compiles from Linux (`cargo check --target x86_64-pc-windows-msvc`) but runs only on Windows.
+**Consequences**: The Windows code compiles from Linux (`cargo check --target x86_64-pc-windows-msvc`) but runs only on Windows. When the C6 refuses to pair, Windows reports only status 19 (failed), so the Host can't tell a closed window from another failure and asks the user to check the blue LED.

@@ -21,6 +21,8 @@ typedef struct {
     bond_id_t id[BOND_SLOTS]; /* [0] connected last */
 } bond_list_t;
 
+bool bond_list_has(const bond_list_t *l, const bond_id_t *id);
+
 /* A bonded device connected: move it to the front. True if the list changed. */
 bool bond_list_touch(bond_list_t *l, const bond_id_t *id);
 

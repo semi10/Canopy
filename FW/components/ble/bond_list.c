@@ -18,6 +18,11 @@ static int find(const bond_id_t *ids, int n, const bond_id_t *id)
     return -1;
 }
 
+bool bond_list_has(const bond_list_t *l, const bond_id_t *id)
+{
+    return find(l->id, l->n, id) >= 0;
+}
+
 bool bond_list_touch(bond_list_t *l, const bond_id_t *id)
 {
     int i = find(l->id, l->n, id);

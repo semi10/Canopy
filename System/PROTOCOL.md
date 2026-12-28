@@ -17,7 +17,7 @@
 - LE Secure Connections with bonding, no passkey ("Just Works").
 - Every read, write and subscription needs an encrypted link with a stored bond.
 - **Outside the pairing window** pairing is refused, and a connection not encrypted within 5 s is dropped.
-- **During the pairing window** (triple press, 1 minute) a device may pair. A device still not bonded when the window closes is dropped. A device that lost its side of the bond can pair again here, which replaces its old bond.
+- **During the pairing window** (opened by a triple press) a device may pair. The window closes as soon as one device has paired, or after 1 minute; a device that is already bonded and only reconnects doesn't close it. A device still not encrypted with a stored bond when the window closes is dropped. A device that lost its side of the bond can pair again here, which replaces its old bond.
 - Up to 4 bonds. A fifth device replaces the one that connected least recently, never one that is connected.
 
 ## Service

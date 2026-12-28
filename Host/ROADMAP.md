@@ -13,7 +13,7 @@ Tauri 2 + Rust tray app and `canopy-cli`. System phases are in [System/ROADMAP.m
 ## Phase 5 (with FW): CLI
 - [ ] 5.1 `canopy-proto` implements `System/PROTOCOL.md` v1 with round-trip tests
 - [ ] 5.2 CLI commands: status, settings get/set, time sync, ack, water start/stop, calibrate dry/wet, log fetch (only the new records, appended to a file; System ADR-013), refusals worded from the C6's reason codes. AC set follows in Phase 6
-- [ ] 5.3 Bonding from Windows (check `btleplug` limits; fall back to WinRT if needed). Done first, with FW 5.2 and a CLI that only pairs and reads Status
+- [x] 5.3 Bonding from Windows (check `btleplug` limits; fall back to WinRT if needed). Done first, with FW 5.2 and a CLI that only pairs and reads Status. Done 2026-12-28 on Windows 11: `btleplug` cannot pair, so WinRT does (Host ADR-003); `pair`, `unpair` and `status` work, and `status` still works after a power cut of the C6. With the window closed Windows reports only its general failure (status 19)
 
 **Done when**: every FW feature can be driven from the CLI on Windows.
 

@@ -298,7 +298,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 ## ADR-013: Bluetooth access, results and log transfer
 
 **Date**: 2026-12-28
-**Status**: Accepted (Phase 5 brainstorm; the six main points are Semion's calls)
+**Status**: Accepted (Phase 5 brainstorm; the six main points are Semion's calls), amended the same day (FW task 5.2: the window closes after one pairing)
 
 **Context**: ADR-004 and ADR-005 chose a bonded GATT link with plain byte layouts. Phase 5 writes PROTOCOL.md v1, which left open what the C6 sends as moisture, how bonds are managed, how unknown devices are kept out, how a command is answered and how the log is transferred.
 
@@ -307,6 +307,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 - **Each log sample also stores its % when it is written**: *data* holds the mV in bytes 0-1, the % in byte 2, and in byte 3 whether that % is valid. A record is therefore the same 16 bytes in flash and over BLE. Samples written before this change have 0 in byte 3 and read as "no %".
 - **Bonds**: the C6 keeps up to 4. Pairing a fifth device drops the bond that connected least recently, never one that is connected. A USB console command clears them all; the Host does not manage bonds.
 - **Unknown devices**: any device can open a connection, but nothing can be read, written or subscribed to until the link is encrypted with a stored bond. Outside the pairing window, a connection not encrypted within 5 s is dropped. During the window a device has until the window closes to finish pairing.
+- **One pairing per triple press** (FW task 5.2, Semion's call): the window closes as soon as a device has paired, or after 1 minute. The blue LED then goes from blinking to steady on, which shows that it worked, and nobody else can pair in the time left. A bonded device that only reconnects doesn't close it. *Alternative considered: keep the full minute; rejected, the LED kept blinking after a success.*
 - **Command results**: every command and settings change carries a number chosen by the client. The C6 answers that client only, with the number, OK or a reason code, and the limit involved if there is one. The Host words the reasons; the codes are listed in PROTOCOL.md. For a job that takes time (a calibration) OK means it started, and its result arrives in Status.
 - **Log transfer**: a client asks for records from a sequence number on, and the C6 sends them in batches sized to the connection. The Host keeps its own copy: on each connect it fetches only the records it lacks and appends them. A log that starts again is kept apart (ADR-012).
 - **Order of work**: PROTOCOL.md v1, then pairing with a minimal Status, tested from Windows before anything else is built on it. One PR for the phase.

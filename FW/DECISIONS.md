@@ -281,6 +281,7 @@ A short press (fault acknowledge) therefore acts about 0.4 s after release. Time
 - **One spare bond slot**: NimBLE's store holds 5, the firmware keeps 4. The oldest bond is dropped after the fifth device has paired, so a failed pairing costs no other device its bond.
 - **The order of the bonds** is kept by the firmware in NVS (`ble_bonds`), since NimBLE doesn't store when each last connected. If it is lost, only the order is lost.
 - **Events are taken in any order** (`CONFIG_BT_NIMBLE_DEFER_CONN_EVENTS_UNTIL_CONNECT=n`). With NimBLE's default, a device that lost its side of the bond and paired again at once was refused, even in the window: Linux always hit this.
+- **The window closes at the first new pairing** (System ADR-013): a device encrypted with a bond that is not on the firmware's bond list has just paired. NimBLE's own pairing-complete event can't be used, as it also comes when a bonded device reconnects.
 - **A known device is asked to encrypt as soon as it connects**, but not during the window, when it may be pairing again.
 - Pure and PC-tested: `ble_status.c` (its example message is also in the Host's tests) and `bond_list.c`.
 

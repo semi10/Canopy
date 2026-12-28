@@ -296,9 +296,14 @@ static void on_open_window(struct ble_npl_event *ev)
     publish();
 }
 
+/* The minute is over, or a device has paired. */
 static void on_close_window(struct ble_npl_event *ev)
 {
     (void)ev;
+    if (!s_window) {
+        return;
+    }
+    ble_npl_callout_stop(&s_window_timer);
     s_window = false;
     ble_hs_cfg.sm_sec_lvl = SM_LVL_REFUSE_PAIRING;
     ESP_LOGI(TAG, "Pairing window closed");
@@ -402,10 +407,16 @@ static void on_encrypted(uint16_t handle, int status)
     char s[18];
     ESP_LOGI(TAG, "Connection %u: %s is bonded and encrypted", handle, addr_str(d.peer_id_addr.val, s));
     bond_id_t id = to_bond(&d.peer_id_addr);
+    /* Not on the list: it has just paired (one that pairs again was taken off it).
+     * NimBLE's pairing-complete event also comes when a known device reconnects. */
+    bool paired = !bond_list_has(&s_bonds, &id);
     if (bond_list_touch(&s_bonds, &id)) {
         save_bonds();
     }
     trim_bonds(BOND_KEEP);
+    if (paired) {
+        on_close_window(NULL); /* one pairing per triple press (System ADR-013) */
+    }
 }
 
 static int on_gap(struct ble_gap_event *ev, void *arg)

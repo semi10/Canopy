@@ -82,7 +82,7 @@ There is no battery-backed RTC: the Host sets the clock on every connect. The C6
 |---------|--------|
 | Short press | Acknowledge fault |
 | Hold 2 s | Start manual watering (press again to stop) |
-| Triple press | Open a 1-minute BLE pairing window |
+| Triple press | Open the BLE pairing window: until a device pairs, 1 minute at most |
 | Any press while the pump runs | Stop the pump at once, on the press (manual or automatic). The press is not also an acknowledgement or part of a triple press |
 
 Exact timing and edge cases (debounce, the 400 ms multi-press window, presses beyond three) are in [FW ADR-004](../FW/DECISIONS.md).
@@ -108,7 +108,7 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 ### Bluetooth LE
 - GATT peripheral. The contract is in [PROTOCOL.md](PROTOCOL.md).
 - Up to 2 simultaneous connections and up to 4 stored bonds (PC now, Android phone later). A fifth device replaces the bond that connected least recently ([ADR-013](DECISIONS.md)).
-- Bonding without a passkey. New devices can only pair during the 1-minute window opened by a triple press; otherwise a connection that is not encrypted with a stored bond within 5 s is dropped, and nothing can be read or written before that ([ADR-013](DECISIONS.md)).
+- Bonding without a passkey. New devices can only pair during the window opened by a triple press, which closes after one pairing or 1 minute; otherwise a connection that is not encrypted with a stored bond within 5 s is dropped, and nothing can be read or written before that ([ADR-013](DECISIONS.md)).
 - Plain, documented little-endian byte layouts, so any client language (Rust, Kotlin) can implement them.
 
 ## Behaviour (Host)

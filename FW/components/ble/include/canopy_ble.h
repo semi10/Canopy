@@ -25,7 +25,7 @@ extern "C" {
 /** Advertised name. Must match canopy-proto DEVICE_NAME on the Host. */
 #define CANOPY_BLE_DEVICE_NAME "Canopy"
 
-#define CANOPY_BLE_WINDOW_S 60  /* the pairing window */
+#define CANOPY_BLE_WINDOW_S 60  /* the pairing window, unless a device pairs sooner */
 #define CANOPY_BLE_ENCRYPT_S 5  /* outside it: encrypted with a stored bond by then, or dropped */
 #define CANOPY_BLE_MAX_CONNS 2
 
@@ -39,7 +39,8 @@ typedef struct {
 /** Start the NimBLE stack and advertising. NVS must be initialised first. */
 esp_err_t canopy_ble_start(const canopy_ble_cfg_t *cfg);
 
-/** Open the pairing window for a minute (triple press); when open, start the minute again. */
+/** Open the pairing window (triple press) until a device pairs, for a minute at most; when
+ *  open, start the minute again. */
 void canopy_ble_open_window(void);
 
 /** Drop every connection and delete every bond (console only, System ADR-013). */
