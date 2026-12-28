@@ -36,7 +36,7 @@ Phases 1 to 4 (FW) and the Host CLI can move in parallel once `PROTOCOL.md` has 
 | 1. FW bring-up | Done | 2026-12-21 | 2026-12-26 |
 | 2. Moisture model | Done | 2026-12-26 | 2026-12-26 |
 | 3. Watering logic | Done | 2026-12-27 | 2026-12-27 |
-| 4. Flash log and time | In progress | 2026-12-27 | |
+| 4. Flash log and time | Done | 2026-12-27 | 2026-12-28 |
 | 5. BLE protocol | Not started | | |
 | 6. IR AC control | Not started | | |
 | 7. Host app | Not started | | |

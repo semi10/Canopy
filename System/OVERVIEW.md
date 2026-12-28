@@ -97,6 +97,7 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 - Each sample carries a status flag: *no watering needed*, *watering triggered*, *watering OK*, *watering failed (fault)*.
 - Event records: manual watering start/stop, automatic run stopped early (and by whom), daily-limit warning raised and cleared, watering state lost, fault acknowledged (by Host or button), settings changed, calibration changed, boot (with the reset reason), settings reset, time set (the first set after a power cut) and time jump (a set that moves the clock more than 2 s).
 - Until the clock is set after a power cut, records carry seconds since boot and an *unsynced* flag. The Host dates them from the boot's first time set. A boot that ends in another power cut before any time set stays undated: its records keep their order and spacing, and the Host shows them as a block of unknown date ([ADR-012](DECISIONS.md)).
+- If the log cannot be opened at boot, the C6 carries on without it and raises a *log unavailable* flag in Status; only then can the Host reformat it, which starts it again from record 1 ([ADR-012](DECISIONS.md)).
 
 ### AC control
 - The C6 does **not** store the AC state ([ADR-008](DECISIONS.md)). Every AC command from the Host carries the full desired state (power, mode, temperature, fan); the C6 encodes it into one IR frame, sends it and keeps nothing. Most AC protocols send the whole state in every frame anyway.

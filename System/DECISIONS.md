@@ -261,7 +261,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 
 ## ADR-012: Log records and time
 
-**Date**: 2026-12-27, amended the same day (FW task 4.3: the measured clock, the 2026 bound, the brownout moved to Phase 8)
+**Date**: 2026-12-27, amended the same day (FW task 4.3: the measured clock, the 2026 bound, the brownout moved to Phase 8) and 2026-12-28 (FW task 4.6: a log that cannot be opened)
 **Status**: Accepted (Phase 4 brainstorm; the kept clock and the time-set rule are Semion's calls)
 
 **Context**: Phase 4 writes the flash log (OVERVIEW, Log) and gives the C6 a clock. There is no battery-backed RTC, and the Host sets the clock when it connects, which may be several times a day or not for days. The Host reads the log over BLE (Phase 5) and shows it (Phase 7), so both sides need the same record layout and the same rules for records made before the clock was set.
@@ -276,6 +276,8 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 - **A time set before 2026-01-01 is refused** (FW task 4.3): no real set is that early, and the watering state uses 0 and 1 as "not set" and "before the clock was set". PROTOCOL.md v1 (Phase 5) carries the refusal.
 - **Which time sets are logged** (Semion's call): a *time set* record when the clock goes from unset to set (its data: the uptime at that moment), and a *time jump* record when a set moves the clock by more than 2 s (its data: the correction in seconds). Every other set adjusts the clock silently. The clock drifts under 1 s a day (±10 ppm), and the Host sets it on every connect.
 - **How the Host dates unsynced records**: every boot writes a *boot* record. Within one boot, a later *time set* record gives the clock at boot (its time minus its uptime), and every unsynced record of that boot is dated from it, to the second. A boot that ends (a power cut) before any time set stays **undated**: its records keep their order (sequence numbers) and their exact spacing (seconds since boot), but nothing ties them to the calendar, and the length of the power cut that followed is unknown. The Host shows such a block just before the next boot, marked "date unknown, gap of unknown length". It can only bound it from below: it started after the last dated record before it.
+- **A log that cannot be opened** (FW task 4.6, Semion's call): if the log partition cannot be read at boot, the C6 carries on without the log. Watering, the LEDs and BLE work as usual, records are not written, and Status raises a *log unavailable* flag. While the flag is raised, the Host offers to reformat the log: the C6 erases the log partition and starts it again from record 1, its old records lost. The C6 refuses the reformat while the log is available, so the log can never be wiped from a client in normal use. *Alternative considered: stop and restart, as an unreadable flash means a broken C6; rejected, as the C6 would look dead (no LEDs, no BLE) and stop watering over what only the log needs.*
+- **A log that starts again from record 1** (a reformat, a new C6, or a full flash erase over USB): the Host treats it as a new log when the C6's newest record is below the newest it has, or the record at that number reads differently, and keeps the old records apart.
 
 **Reasoning**:
 - A fixed record is trivial to page over BLE and to read in any language (ADR-005), and a sequence number orders records whatever their time says.
@@ -289,7 +291,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 - **Log the minute readings**: rejected (ADR-010); the log keeps the hourly decisions.
 - **A battery-backed RTC module**: out of scope; the hardware has none (OVERVIEW).
 
-**Consequences**: ADR-011 is amended: stored runs count from boot only when the clock is unset, which is after a power cut. The Host log viewer (Host task 7.6) dates records as above and shows undated blocks. PROTOCOL.md v1 (Phase 5) carries the record layout and the log paging.
+**Consequences**: ADR-011 is amended: stored runs count from boot only when the clock is unset, which is after a power cut. The Host log viewer (Host task 7.6) dates records as above and shows undated blocks. PROTOCOL.md v1 (Phase 5) carries the record layout, the log paging, the *log unavailable* flag and the reformat command. The Host sends a time set on a whole second, since the time goes in whole seconds.
 
 ---
 

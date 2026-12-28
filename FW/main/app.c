@@ -471,12 +471,14 @@ static void time_set(const cmd_t *c)
         return;
     case CLOCK_SET_FIRST:
         lerr = flashlog_append(FLASHLOG_TIME_SET, 0, up_s, NULL);
-        say(rp->msg, rp->len, "Clock set at %lu s since boot (logged)", (unsigned long)up_s);
+        say(rp->msg, rp->len, "Clock set at %lu s since boot (%s)", (unsigned long)up_s,
+            lerr == ESP_OK ? "logged" : "NOT logged: writing the record failed");
         ESP_LOGI(TAG, "Clock set at %lu s since boot", (unsigned long)up_s);
         break;
     case CLOCK_SET_JUMP:
         lerr = flashlog_append(FLASHLOG_TIME_JUMP, 0, (uint32_t)r.correction_s, NULL);
-        say(rp->msg, rp->len, "Clock moved %+ld s (logged as a jump)", (long)r.correction_s);
+        say(rp->msg, rp->len, "Clock moved %+ld s (%s)", (long)r.correction_s,
+            lerr == ESP_OK ? "logged as a jump" : "NOT logged: writing the record failed");
         ESP_LOGW(TAG, "Clock moved %+ld s", (long)r.correction_s);
         break;
     case CLOCK_SET_ADJUST:

@@ -88,6 +88,8 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `log check` | Walk the whole log: holes in the sequence numbers (records lost: cut short by a power cut, or damaged), test records out of step, and a count by type |
 | `log fill <n>` | Tests only: append n test records, to reach a wrap quickly (the log holds 16 320) |
 | `log erase` | Tests only: erase the log; the sequence numbers go on from where they were |
+| `log reinit` | Only while the log is unavailable (it could not be opened at boot): reformat it; it starts again from record 1, its old records lost. Refused otherwise |
+| `log fail` | Tests only: make the log unavailable, as if it could not be opened; a reboot opens it again |
 | `time` | The clock (UTC, to the millisecond) or *Not set*, the uptime, the last reset reason, and whether the clock was kept across it ([ADR-010](DECISIONS.md)) |
 | `time set <unix>` | Set the clock to Unix seconds UTC (on Linux `date +%s`), as the Host will over BLE: the first set after a power cut writes a *time set* record, a move over 2 s a *time jump* record; a time before 2026 is refused |
 | `restart` | Reboot |
@@ -124,6 +126,4 @@ In VS Code: Terminal > Run Task > *FW: PC tests*.
 | `dependencies.lock` | Exact component versions, committed |
 | `test/host/` | PC unit tests ([ADR-005](DECISIONS.md)) |
 | `tools/idf` | `idf.py` wrapper used by the VS Code tasks in `.vscode/tasks.json` |
-
-The flash log is added as a component in Phase 4.
 

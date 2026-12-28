@@ -50,9 +50,17 @@ void app_main(void)
     ESP_LOGI(TAG, "Canopy %s starting", esp_app_get_description()->version);
 
     ESP_ERROR_CHECK(clock_init()); /* restores the clock after a reset other than a power cut */
-    ESP_ERROR_CHECK(flashlog_init()); /* before anything writes a record */
+    /* Before anything writes a record. If the log cannot be opened the C6 carries on
+     * without it and Status raises *log unavailable* (FW task 4.6, System ADR-012):
+     * watering, the LEDs and BLE matter more than the log. */
+    esp_err_t lerr = flashlog_init();
+    if (lerr == ESP_ERR_NO_MEM) {
+        ESP_ERROR_CHECK(lerr);
+    }
     flashlog_set_time_source(clock_log_time);
-    log_boot();
+    if (flashlog_available()) {
+        log_boot();
+    }
 
     /* Starts NVS too (erasing it if unusable, System ADR-010): before BLE, which keeps
      * bonds there. Writes its own records (a settings reset), so after the boot record. */

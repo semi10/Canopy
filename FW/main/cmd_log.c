@@ -1,4 +1,5 @@
-/* Log commands (FW task 4.1, FW ADR-010): read the flash log; fill and erase it for tests. */
+/* Log commands (FW task 4.1, FW ADR-010): read the flash log; reformat it when it is
+ * unavailable (task 4.6); fill, erase and fail it for tests. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,6 +91,9 @@ static void show_from(uint32_t from, uint32_t n)
     static flashlog_rec_t buf[CHUNK]; /* the console task's stack is small */
     while (n > 0) {
         int got = flashlog_read(from, buf, n < CHUNK ? (int)n : CHUNK);
+        if (got < 0) {
+            printf("Reading the log failed\n");
+        }
         if (got <= 0) {
             break;
         }
@@ -122,8 +126,13 @@ static int check_log(void)
     flashlog_rec_t prev = {0};
     uint32_t from = oldest;
     int64_t t0 = esp_timer_get_time();
+    bool failed = false;
     for (;;) {
         int got = flashlog_read(from, buf, CHUNK);
+        if (got < 0) {
+            printf("Reading the log failed after %lu records\n", (unsigned long)n);
+            failed = true;
+        }
         if (got <= 0) {
             break;
         }
@@ -152,7 +161,7 @@ static int check_log(void)
            (long long)((esp_timer_get_time() - t0) / 1000), (unsigned long)types[1],
            (unsigned long)types[2], (unsigned long)types[0], (unsigned long)holes,
            (unsigned long)steps);
-    return holes || steps || (n && n != newest - oldest + 1) ? 1 : 0;
+    return failed || holes || steps || (n && n != newest - oldest + 1) ? 1 : 0;
 }
 
 static int usage(void)
@@ -163,13 +172,37 @@ static int usage(void)
            "  log from <seq> [n]  n records from seq on (default %d)\n"
            "  log check           walk the whole log: holes, test records out of step\n"
            "  log fill <n>        tests only: append n test records (1-%d)\n"
-           "  log erase           tests only: erase the log (the sequence numbers go on)\n",
+           "  log erase           tests only: erase the log (the sequence numbers go on)\n"
+           "  log reinit          only while the log is unavailable: reformat it (from record 1)\n"
+           "  log fail            tests only: make the log unavailable, as if it could not be opened\n",
            SHOW_DEFAULT, SHOW_MAX, SHOW_DEFAULT, FILL_MAX);
     return 1;
 }
 
 static int cmd_log(int argc, char **argv)
 {
+    if (argc == 2 && strcmp(argv[1], "reinit") == 0) {
+        esp_err_t err = flashlog_reinit();
+        if (err == ESP_OK) {
+            printf("Log reformatted: it starts again from record 1\n");
+        } else if (err == ESP_ERR_INVALID_STATE && flashlog_available()) {
+            printf("Refused: the log is available (reinit is only for a log that cannot be opened)\n");
+        } else {
+            printf("Reinit failed: %s\n", esp_err_to_name(err));
+        }
+        return err == ESP_OK ? 0 : 1;
+    }
+    if (argc == 2 && strcmp(argv[1], "fail") == 0) {
+        flashlog_test_fail();
+        printf("Log unavailable (test): `log reinit` reformats it, a reboot opens it again\n");
+        return 0;
+    }
+    if (!flashlog_available()) {
+        printf("Log unavailable: it could not be opened at boot. `log reinit` reformats it "
+               "(its records are lost)\n");
+        return 1;
+    }
+
     uint32_t oldest, newest, cap;
     flashlog_range(&oldest, &newest, &cap);
     uint32_t n = SHOW_DEFAULT;
@@ -229,7 +262,7 @@ static int cmd_log(int argc, char **argv)
 esp_err_t cmd_log_register(void)
 {
     static const esp_console_cmd_t cmd = {
-        .command = "log", .help = "Read the flash log; fill or erase it for tests",
+        .command = "log", .help = "Read the flash log; reformat it if unavailable; fill, erase or fail it for tests",
         .hint = "[<n> | from <seq> [n] | check | fill <n> | erase]", .func = cmd_log,
     };
     ESP_RETURN_ON_ERROR(esp_console_cmd_register(&cmd), TAG, "register log");
