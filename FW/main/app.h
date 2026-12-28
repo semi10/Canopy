@@ -9,7 +9,7 @@
  *   one waits until APP_AFTER_PUMP_MS after it stops.
  * - Inputs from timers, the button and the pump's on-stop callback arrive as task
  *   notification bits, which never block the sender and are never lost; commands
- *   (console now, BLE in Phase 5) arrive on a queue and get a reply.
+ *   (console, BLE) arrive on a queue and get a reply.
  * - Calibration is a job of 10 readings 1 s apart (System ADR-010); the task stays
  *   free between them.
  */
@@ -19,6 +19,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "ble_codes.h"
 #include "esp_err.h"
 #include "gesture.h"
 #include "moisture_cal.h"
@@ -26,6 +27,7 @@
 
 #define APP_MINUTE_MS 60000u
 #define APP_AFTER_PUMP_MS 2000u
+#define APP_FLOW_RUN_MS 10000u /* PROTOCOL.md: 500 ml at the largest flow rate */
 
 typedef struct {
     bool taken;                   /* false until the first reading after boot */
@@ -50,7 +52,9 @@ typedef struct {
     uint32_t blockers;     /* WATERING_BLOCK_* */
     bool cal_running;
     uint32_t cal_done;     /* calibration jobs finished since boot: a caller waits for it to change */
-    bool cal_ok;           /* the last job stored its point */
+    ble_code_t cal_code;   /* the last job's result: BLE_CODE_OK when it stored its point */
+    bool cal_dry;          /* which point it was */
+    uint16_t cal_mv, cal_spread_mv; /* what it measured, also when refused; 0: nothing */
     char cal_result[112];  /* the last calibration's result, "" if none since boot */
 } app_status_t;
 
@@ -63,25 +67,31 @@ void app_status(app_status_t *out);
 
 /*
  * Commands, from any task but the app task. Each waits for the app task's answer,
- * which comes within milliseconds: ESP_OK, or ESP_ERR_INVALID_STATE /
- * ESP_ERR_INVALID_ARG / ESP_FAIL with the reason in msg. msg (may be NULL) also says
- * what was done.
+ * which comes within milliseconds: BLE_CODE_OK or why not (the codes of PROTOCOL.md).
+ * msg (may be NULL) says the same, or what was done, in words for the console.
  */
-esp_err_t app_water_start(watering_by_t by, char *msg, size_t len);
-esp_err_t app_water_stop(watering_by_t by, char *msg, size_t len);
-esp_err_t app_ack(watering_by_t by, char *msg, size_t len);
-/* Start a calibration job and return at once (Phase 3 review): ESP_OK when it started,
+ble_code_t app_water_start(watering_by_t by, char *msg, size_t len);
+ble_code_t app_water_stop(watering_by_t by, char *msg, size_t len);
+ble_code_t app_ack(watering_by_t by, char *msg, size_t len);
+/* The flow calibration run: the pump for APP_FLOW_RUN_MS, whatever the amount (System
+ * ADR-007). Not a watering: no daily count, no check, no log record. */
+ble_code_t app_flow_run(char *msg, size_t len);
+/* Start a calibration job and return at once (Phase 3 review): BLE_CODE_OK when it started,
  * or refused with the reason. The job takes about 10 s; its end shows in app_status():
- * cal_done goes up, with cal_ok and cal_result. The caller is never held meanwhile. */
-esp_err_t app_calibrate(bool dry, char *msg, size_t len);
+ * cal_done goes up, with cal_code and cal_result. The caller is never held meanwhile. */
+ble_code_t app_calibrate(bool dry, char *msg, size_t len);
 
-/* Set the clock (Unix seconds, UTC): console `time set`, BLE in Phase 5. Writes a
+/* Set the clock (Unix seconds, UTC): console `time set`, BLE. Writes a
  * time record when System ADR-012 says so, and the watering logic then counts the
- * stored runs by their real ages. ESP_ERR_INVALID_ARG for a time before 2026. */
-esp_err_t app_time_set(uint32_t unix_s, watering_by_t by, char *msg, size_t len);
+ * stored runs by their real ages. Refused for a time before 2026. */
+ble_code_t app_time_set(uint32_t unix_s, watering_by_t by, char *msg, size_t len);
 
 /* A setting changed: take a reading now, so the LED and Status follow at once. */
 void app_settings_changed(void);
+
+/* Something Status shows changed outside the app task (the log, the settings reset flag,
+ * a raw `pump` run): publish it. */
+void app_refresh(void);
 
 /* Debug (console `water hourly`): take the hourly reading and decision now; the
  * hourly schedule from boot stays as it is. */

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "app.h"
 #include "cmd.h"
 #include "esp_check.h"
 #include "esp_console.h"
@@ -183,6 +184,7 @@ static int cmd_log(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "reinit") == 0) {
         esp_err_t err = flashlog_reinit();
+        app_refresh();
         if (err == ESP_OK) {
             printf("Log reformatted: it starts again from record 1\n");
         } else if (err == ESP_ERR_INVALID_STATE && flashlog_available()) {
@@ -194,6 +196,7 @@ static int cmd_log(int argc, char **argv)
     }
     if (argc == 2 && strcmp(argv[1], "fail") == 0) {
         flashlog_test_fail();
+        app_refresh();
         printf("Log unavailable (test): `log reinit` reformats it, a reboot opens it again\n");
         return 0;
     }

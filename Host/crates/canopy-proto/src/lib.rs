@@ -4,7 +4,11 @@
 
 use uuid::Uuid;
 
+pub mod command;
+pub mod settings;
 pub mod status;
+pub use command::{Change, Command, CommandResult};
+pub use settings::Settings;
 pub use status::Status;
 
 /// Advertised device name of the C6.
@@ -15,6 +19,8 @@ pub const VERSION: u8 = 1;
 
 pub const SERVICE_UUID: Uuid = Uuid::from_u128(0xd3820001_79f4_4e49_aca7_f674ed03fcdc);
 pub const STATUS_UUID: Uuid = Uuid::from_u128(0xd3820002_79f4_4e49_aca7_f674ed03fcdc);
+pub const SETTINGS_UUID: Uuid = Uuid::from_u128(0xd3820003_79f4_4e49_aca7_f674ed03fcdc);
+pub const COMMAND_UUID: Uuid = Uuid::from_u128(0xd3820004_79f4_4e49_aca7_f674ed03fcdc);
 
 /// Why a message could not be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

@@ -187,7 +187,7 @@ A short press (fault acknowledge) therefore acts about 0.4 s after release. Time
 **Alternatives considered**:
 - **One struct as a blob with a version and CRC**: rejected. Every layout change needs migration code or loses everything, calibration included, and one CRC failure loses all settings. Its one advantage, all values changing together, is not needed: the settings are independent apart from amount and flow rate, which are checked before writing, and the pump module's 75 s cap holds regardless.
 
-**Consequences**: A power cut between two key writes can leave some old values, each still valid on its own, but the pair may break a rule between them (amount ÷ flow rate above 75 s, or the calibration order). The boot check then unsets the amount, or both calibration points, and logs it (Phase 2 review). Writing the keys of a change in an order where every step passes the rules avoids this (task 5.3).
+**Consequences**: A power cut between two key writes can leave some old values, each still valid on its own, but the pair may break a rule between them (amount ÷ flow rate above 75 s, or the calibration order). The boot check then unsets the amount, or both calibration points, and logs it (Phase 2 review). A change from the Host writes its keys in an order where every step passes the rules, which avoids this (ADR-012).
 
 ---
 
@@ -290,3 +290,26 @@ A short press (fault acknowledge) therefore acts about 0.4 s after release. Time
 - **Keep the deferred events and retry on the Host**: rejected. Every client would need the workaround.
 
 **Consequences**: Pairing again replaces the old bond when it starts (NimBLE requires it), so a device that fails there must pair again. This can only happen inside the window.
+
+---
+
+## ADR-012: BLE commands and notifications
+
+**Date**: 2026-12-28
+**Status**: Accepted (FW task 5.3)
+
+**Context**: PROTOCOL.md v1 has numbered commands answered with a code, and Status and Settings notified on every change, whoever made it.
+
+**Decision**:
+- **Commands run in a task of their own** (`ble_cmd`, `main/ble_app.c`), one at a time, up to 4 waiting; one more is answered *busy*. The NimBLE host task only queues them. Most go on to the app task (ADR-009), as the console's do. A stop command can wait behind a log reformat for a few seconds; the button and the pump's own limits do not.
+- **The codes of PROTOCOL.md are the firmware's reason codes** (`ble_codes.h`): the app task returns them to the console and to BLE alike, so there is no second list to keep in step.
+- **One hook for changes**: the app task calls `canopy_ble_update()` whenever it publishes its status. The host task then compares Status and Settings with what it last sent, and notifies only a real change (`ble_status_same()`). Code that changes something outside the app task calls `app_refresh()` or `app_settings_changed()`.
+- **Subscriptions last for one connection.** NimBLE stores them with the bond and restores them on reconnecting. A client that then subscribes changes nothing, so NimBLE reports nothing and the first Status would not be sent. The firmware deletes the stored ones to its own characteristics when the link becomes encrypted, before NimBLE restores them. The standard *Service Changed* subscription stays.
+- **The first Status and Settings go out after NimBLE has confirmed the subscription**, not from inside its callback: BlueZ drops what arrives before the confirmation (found on the board).
+- **The layout number** (`GATT_LAYOUT`) goes up whenever a characteristic is added, removed or moved. At the first boot after that, the C6 tells bonded clients to look at its characteristics again.
+- **A change of several settings** is checked as a whole, then its keys are written in an order where every step passes the rules, automatic watering off first and on last. If the flash fails halfway, the keys already written are put back.
+
+**Alternatives considered**:
+- **Run commands in the host task**: rejected. It would wait for the app task and for flash erases, holding up every connection.
+- **Each module notifies its own changes**: rejected. More calls to forget, and every module would depend on BLE.
+- **Send the first Status on reconnecting instead of on subscribing**: rejected. It can arrive before the client listens.

@@ -191,6 +191,54 @@ esp_err_t settings_set(setting_id_t id, uint16_t value, char *msg, size_t msg_le
     return err;
 }
 
+esp_err_t settings_change(const settings_t *want, uint32_t mask, settings_err_t *rule,
+                          setting_id_t *bad, uint16_t *limit)
+{
+    *rule = SETTINGS_OK;
+    *bad = SETTING_COUNT;
+    *limit = 0;
+    if (mask & (1u << SETTING_CAL_DRY_MV | 1u << SETTING_CAL_WET_MV)) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    const settings_t old = s_cur;
+    settings_t next;
+    *rule = settings_check_change(&old, want, mask, &next, bad);
+    esp_err_t err = ESP_OK;
+    if (*rule != SETTINGS_OK) {
+        *limit = settings_limit(&next, *rule, *bad);
+        err = ESP_ERR_INVALID_ARG;
+    } else {
+        /* A power cut between two keys leaves a mix that passes the rules (FW ADR-008). */
+        setting_id_t order[SETTING_COUNT];
+        int n = settings_change_order(&old, &next, order);
+        int done = 0;
+        while (done < n && err == ESP_OK) {
+            setting_id_t id = order[done];
+            err = write_key(setting_info(id)->key, next.v[id]);
+            done += err == ESP_OK;
+        }
+        if (err != ESP_OK) { /* none: put back what was written, the last one first */
+            ESP_LOGE(TAG, "Storing the settings failed: %s", esp_err_to_name(err));
+            while (done-- > 0) {
+                setting_id_t id = order[done];
+                if (write_key(setting_info(id)->key, old.v[id]) != ESP_OK) {
+                    ESP_LOGE(TAG, "%s could not be put back: it changes at the next boot",
+                             setting_info(id)->key);
+                }
+            }
+        } else {
+            s_cur = next;
+            for (int i = 0; i < n; i++) {
+                log_setting(order[i], next.v[order[i]]);
+                ESP_LOGI(TAG, "%s = %u", setting_info(order[i])->key, next.v[order[i]]);
+            }
+        }
+    }
+    xSemaphoreGive(s_lock);
+    return err;
+}
+
 bool settings_lost_at_boot(void)
 {
     return s_lost_at_boot;

@@ -35,10 +35,39 @@ static void test_durations_never_read_as_none(void)
     TEST_ASSERT_EQUAL(65534, ble_u16_sat(10000000));
 }
 
+static void test_only_real_changes_are_told(void)
+{
+    ble_status_t a = {.pct = 47, .check_s = 900, .clock_s = 1798478178, .log_newest = 9};
+    ble_status_t b = a;
+    b.age_s = 30;
+    b.pump_elapsed_ds = 5;
+    b.next_hourly_s = 100;
+    b.check_s = 870;
+    b.clock_s += 30;
+    b.uptime_s = 30;
+    TEST_ASSERT_TRUE(ble_status_same(&a, &b)); /* time went by */
+    b = a;
+    b.reading_ms = 60000; /* a new reading with the same value */
+    TEST_ASSERT_FALSE(ble_status_same(&a, &b));
+    b = a;
+    b.flags = BLE_ST_FAULT;
+    TEST_ASSERT_FALSE(ble_status_same(&a, &b));
+    b = a;
+    b.check_s = BLE_NONE_U16;
+    TEST_ASSERT_FALSE(ble_status_same(&a, &b));
+    b = a;
+    b.clock_s = 0;
+    TEST_ASSERT_FALSE(ble_status_same(&a, &b));
+    b = a;
+    b.cal_count = 1;
+    TEST_ASSERT_FALSE(ble_status_same(&a, &b));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_example_message);
     RUN_TEST(test_durations_never_read_as_none);
+    RUN_TEST(test_only_real_changes_are_told);
     return UNITY_END();
 }

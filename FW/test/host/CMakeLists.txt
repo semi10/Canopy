@@ -29,7 +29,7 @@ enable_testing()
 # canopy_test(<name> <test source> <module sources...>)
 function(canopy_test name)
     add_executable(${name} ${ARGN})
-    target_compile_options(${name} PRIVATE -Wall -Wextra -Werror ${SANITIZE})
+    target_compile_options(${name} PRIVATE -O1 -Wall -Wextra -Werror ${SANITIZE})
     target_link_options(${name} PRIVATE ${SANITIZE})
     target_link_libraries(${name} PRIVATE unity)
     add_test(NAME ${name} COMMAND ${name})
@@ -75,6 +75,9 @@ target_include_directories(test_watering_record PRIVATE ${FW}/components/waterin
 
 canopy_test(test_ble_status test_ble_status.c ${FW}/components/ble/ble_status.c)
 target_include_directories(test_ble_status PRIVATE ${FW}/components/ble/include)
+
+canopy_test(test_ble_command test_ble_command.c ${FW}/components/ble/ble_command.c)
+target_include_directories(test_ble_command PRIVATE ${FW}/components/ble/include)
 
 canopy_test(test_bond_list test_bond_list.c ${FW}/components/ble/bond_list.c)
 target_include_directories(test_bond_list PRIVATE ${FW}/components/ble/include)

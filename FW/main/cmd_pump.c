@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "app.h"
 #include "cmd.h"
 #include "esp_check.h"
 #include "esp_console.h"
@@ -31,6 +32,7 @@ static int cmd_pump(int argc, char **argv)
         long s = strtol(argv[2], &end, 10);
         if (*argv[2] != '\0' && *end == '\0' && s >= 1 && s <= 10) {
             esp_err_t err = pump_run_ms((uint32_t)s * 1000u);
+            app_refresh(); /* Status shows it */
             if (err == ESP_OK) {
                 pump_debug_drop_timer();
                 printf("Pump on for %ld s with its stop timer cancelled: the guard should stop it "
@@ -46,6 +48,7 @@ static int cmd_pump(int argc, char **argv)
         long s = strtol(argv[1], &end, 10);
         if (*argv[1] != '\0' && *end == '\0' && s >= 1 && s <= PUMP_MAX_MS / 1000) {
             esp_err_t err = pump_run_ms((uint32_t)s * 1000u);
+            app_refresh(); /* Status shows it */
             if (err == ESP_ERR_INVALID_STATE) {
                 printf("Pump already on: `pump stop` first\n");
             }

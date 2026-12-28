@@ -32,7 +32,7 @@
 
 **MTU:** the C6 asks for 256. Status needs an ATT MTU of at least 64 to fit a notification. A client left with less gets it cut short, and reads the characteristic instead. The other messages work at the minimum MTU of 23.
 
-**On connect** a client: encrypts, subscribes to all four, sets the time, reads Settings, then fetches the new log records. The C6 sends Status and Settings as soon as a client subscribes to them, so a fault raised while nobody was connected arrives at once.
+**On connect** a client: encrypts, subscribes to all four, sets the time, reads Settings, then fetches the new log records. The C6 sends Status and Settings as soon as a client subscribes to them, so a fault raised while nobody was connected arrives at once. A client should still read both once after subscribing: when two programs on one computer share the connection, the C6 sees no new subscription for the second. Subscriptions last for one connection: the C6 forgets them when it ends, also for a bonded client.
 
 ## Status (48 bytes)
 
@@ -86,7 +86,7 @@ The ids are used in commands, results and log records. Notified on subscribing a
 
 ## Commands
 
-A client writes a command and gets one result, as a notification on the same characteristic, to that client only. It must subscribe first.
+A client writes a command and gets one result, as a notification on the same characteristic, to that client only. It must subscribe first: until then the write is refused with the ATT error 0xFD. A write shorter than 3 bytes is refused with 0x0D, as it has no number to answer.
 
 **Command:** byte 0 version; byte 1 number, chosen by the client (counting up is enough); byte 2 operation; then the parameters.
 
@@ -97,9 +97,9 @@ A client writes a command and gets one result, as a notification on the same cha
 | 3 | Start manual watering | | Gives the set amount |
 | 4 | Stop the pump | | Stops any run |
 | 5 | Calibrate | u8: 0 dry, 1 wet | OK means started; about 10 s later the result is in Status |
-| 6 | Change settings | u8 mask, u8 automatic, u8 critical, u8 per day, u16 amount, u16 flow, u16 soak (10 bytes) | Mask bit = setting id; the others are ignored. Checked together, and all changed or none |
+| 6 | Change settings | u8 mask, u8 automatic, u8 critical, u8 per day, u16 amount, u16 flow, u16 soak (10 bytes) | Mask bit = setting id; the others are ignored. Checked together, and all changed or none. A bit without a setting is *malformed* |
 | 7 | Clear *settings reset* | | Once the user has been told |
-| 8 | Reformat the log | | Only while *log unavailable* is set. The log starts again from record 1 |
+| 8 | Reformat the log | | Only while *log unavailable* is set. Takes up to a few seconds, and later commands wait for it. The log starts again from record 1 |
 | 9 | Flow calibration run | | Runs the pump for **10 s**, whatever the amount. The client then asks for the ml measured and sets the flow rate to it: ml in 10 s = 0.1 ml/s. At the largest flow rate this gives 500 ml, the limit for a run |
 | 10 | AC | | Reserved for Phase 6: full state (power, mode, temperature, fan) |
 

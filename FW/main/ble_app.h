@@ -1,4 +1,5 @@
-/* Joins the BLE component to the rest: what Status says, and the blue LED. */
+/* Joins the BLE component to the rest: what Status and Settings say, the commands, and
+ * the blue LED. */
 #pragma once
 
 #include "esp_err.h"

@@ -1,7 +1,7 @@
 //! BLE transport to the Canopy C6, shared by `canopy-cli` and the tray app.
 //!
-//! Scanning, pairing (Host 5.3) and reading Status. Commands, settings,
-//! notifications and the log follow in Host 5.2.
+//! Scanning, pairing, and a [`Session`] that follows Status and Settings and sends
+//! commands. The log follows in FW 5.4.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -9,10 +9,11 @@ use std::time::Duration;
 use btleplug::api::{BDAddr, Central, CentralEvent, Manager as _, Peripheral as _, ScanFilter};
 use btleplug::platform::Peripheral;
 use btleplug::platform::{Adapter, Manager};
-use canopy_proto::Status;
 use futures::StreamExt;
 
 pub mod pairing;
+pub mod session;
+pub use session::{Event, Session};
 
 pub use btleplug;
 
@@ -31,8 +32,10 @@ pub enum Error {
     Pairing(String),
     #[error("{0} took too long")]
     Timeout(&'static str),
-    #[error("the device has no Canopy Status: is its firmware up to date?")]
+    #[error("the device lacks a Canopy characteristic: is its firmware up to date?")]
     NoService,
+    #[error("the connection was lost")]
+    Closed,
     #[error("unreadable message: {0}")]
     Decode(#[from] canopy_proto::DecodeError),
 }
@@ -205,28 +208,15 @@ async fn is_canopy(p: &Peripheral) -> Result<bool> {
     Ok(props.services.contains(&canopy_proto::SERVICE_UUID))
 }
 
-/// Connect, read Status once and disconnect. Needs a bond (see [`pairing`]).
-pub async fn read_status(p: &Peripheral) -> Result<Status> {
-    let result = tokio::time::timeout(CONNECT_TIMEOUT, async {
-        let mut tries = 1;
-        while let Err(e) = p.connect().await {
-            if tries == CONNECT_TRIES {
-                return Err(e.into());
-            }
-            tries += 1;
-            tokio::time::sleep(RETRY_DELAY).await;
+/// Connect and look up the characteristics.
+async fn connect(p: &Peripheral) -> Result<()> {
+    let mut tries = 1;
+    while let Err(e) = p.connect().await {
+        if tries == CONNECT_TRIES {
+            return Err(e.into());
         }
-        p.discover_services().await?;
-        let chars = p.characteristics();
-        let c = chars
-            .iter()
-            .find(|c| c.uuid == canopy_proto::STATUS_UUID)
-            .ok_or(Error::NoService)?;
-        Ok(Status::decode(&p.read(c).await?)?)
-    })
-    .await
-    .unwrap_or(Err(Error::Timeout("reading Status")));
-    // Whatever happened, don't keep one of the C6's two connections.
-    let _ = p.disconnect().await;
-    result
+        tries += 1;
+        tokio::time::sleep(RETRY_DELAY).await;
+    }
+    Ok(p.discover_services().await?)
 }

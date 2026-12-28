@@ -1,15 +1,17 @@
 //! `canopy-cli`: drives the Canopy C6 over BLE without the tray app.
-//! Commands are added per roadmap task (scan in Host 0.3, the rest in Phase 5).
+//! The log follows in FW 5.4, the AC in Phase 6.
 
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use btleplug::api::Peripheral as _;
 use btleplug::platform::Peripheral;
-use canopy_ble::{btleplug, pairing};
-use canopy_proto::Status;
+use canopy_ble::{Event, Session, btleplug, pairing};
+use canopy_proto::command::Code;
 use canopy_proto::status::{Flags, Pump};
-use clap::{Parser, Subcommand};
+use canopy_proto::{Change, Command as Request, Settings, Status};
+use clap::{Parser, Subcommand, ValueEnum};
+use tokio::time::Instant;
 
 #[derive(Parser)]
 #[command(
@@ -33,13 +35,81 @@ enum Command {
         #[arg(short, long)]
         all: bool,
     },
-    /// Pair with the C6. First press its button three times: the blue LED blinks for a
-    /// minute.
+    /// Pair with the C6. First press its button three times: the blue LED blinks until
+    /// it is paired, a minute at most.
     Pair,
     /// Forget the C6 on this computer (Windows; the C6 keeps its side of the bond)
     Unpair,
     /// Show what the C6 is doing
-    Status,
+    Status {
+        /// Stay connected this many seconds and show every change
+        #[arg(short, long, value_name = "SECONDS")]
+        watch: Option<u64>,
+    },
+    /// Show the settings
+    Settings,
+    /// Change one or more settings: all of them or none
+    Set {
+        /// Automatic watering
+        #[arg(long)]
+        auto: Option<Switch>,
+        /// Critical level in %, 5-95
+        #[arg(long)]
+        critical: Option<u8>,
+        /// Watering amount in ml, 1-500; 0 = not set
+        #[arg(long)]
+        amount: Option<u16>,
+        /// Flow rate in ml/s, 1.0-50.0
+        #[arg(long, value_parser = flow_rate)]
+        flow: Option<u16>,
+        /// Soak delay in minutes, 1-120
+        #[arg(long)]
+        soak: Option<u16>,
+        /// Automatic waterings per day, 1-4
+        #[arg(long)]
+        per_day: Option<u8>,
+    },
+    /// Set the C6's clock to this computer's
+    Time,
+    /// Acknowledge the fault
+    Ack,
+    /// Start manual watering with the set amount. RUNS THE PUMP
+    Water,
+    /// Stop the pump, whoever started it
+    Stop,
+    /// Take a calibration point, about 10 s
+    Calibrate { point: Point },
+    /// Flow calibration. RUNS THE PUMP for 10 s: catch the water and measure it
+    FlowRun,
+    /// Clear the "settings were reset" flag
+    ClearReset,
+    /// Erase the log and start it again. Refused unless the log is unavailable
+    ReformatLog,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Switch {
+    On,
+    Off,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Point {
+    /// The pot's soil when truly dry: 0 %
+    Dry,
+    /// The soil after a thorough watering, drained: 100 %
+    Wet,
+}
+
+/// ml/s to the protocol's 0.1 ml/s. The C6 checks the range.
+fn flow_rate(s: &str) -> Result<u16, String> {
+    let v: f64 = s.parse().map_err(|_| "not a number".to_owned())?;
+    let tenths = (v * 10.0).round();
+    if (0.0..=65535.0).contains(&tenths) {
+        Ok(tenths as u16)
+    } else {
+        Err("out of range".into())
+    }
 }
 
 #[tokio::main]
@@ -48,7 +118,38 @@ async fn main() -> anyhow::Result<ExitCode> {
         Command::Scan { seconds, all } => scan(seconds, all).await,
         Command::Pair => pair().await,
         Command::Unpair => unpair().await,
-        Command::Status => status().await,
+        Command::Status { watch } => status(watch).await,
+        Command::Settings => settings().await,
+        Command::Set {
+            auto,
+            critical,
+            amount,
+            flow,
+            soak,
+            per_day,
+        } => {
+            let change = Change {
+                automatic: auto.map(|a| matches!(a, Switch::On)),
+                critical_pct: critical,
+                amount_ml: amount,
+                flow_dml: flow,
+                soak_min: soak,
+                per_day,
+            };
+            anyhow::ensure!(
+                change != Change::default(),
+                "nothing to change: see `canopy-cli set --help`"
+            );
+            send(Request::ChangeSettings(change)).await
+        }
+        Command::Time => time().await,
+        Command::Ack => send(Request::Acknowledge).await,
+        Command::Water => send(Request::StartWatering).await,
+        Command::Stop => send(Request::StopPump).await,
+        Command::Calibrate { point } => calibrate(matches!(point, Point::Wet)).await,
+        Command::FlowRun => send(Request::FlowRun).await,
+        Command::ClearReset => send(Request::ClearSettingsReset).await,
+        Command::ReformatLog => send(Request::ReformatLog).await,
     }
 }
 
@@ -96,7 +197,9 @@ async fn pair() -> anyhow::Result<ExitCode> {
         }
         println!("Paired.");
     }
-    print_status(&canopy_ble::read_status(&p).await?);
+    let s = Session::open(&p).await?;
+    print_status(&s.status);
+    s.close().await;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -107,13 +210,149 @@ async fn unpair() -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-async fn status() -> anyhow::Result<ExitCode> {
+async fn open() -> anyhow::Result<Session> {
     let p = find().await?;
     if !pairing::is_paired(p.address()).await? {
         anyhow::bail!("not paired: press the C6's button three times, then run `canopy-cli pair`");
     }
-    print_status(&canopy_ble::read_status(&p).await?);
+    Ok(Session::open(&p).await?)
+}
+
+async fn status(watch: Option<u64>) -> anyhow::Result<ExitCode> {
+    let mut s = open().await?;
+    print_status(&s.status);
+    let result = match watch {
+        Some(seconds) => follow(&mut s, Duration::from_secs(seconds)).await,
+        None => Ok(()),
+    };
+    s.close().await;
+    result.map(|()| ExitCode::SUCCESS)
+}
+
+async fn follow(s: &mut Session, time: Duration) -> anyhow::Result<()> {
+    let start = Instant::now();
+    while let Some(event) = s.next(start + time).await? {
+        println!("\n--- after {:.1} s", start.elapsed().as_secs_f32());
+        match event {
+            Event::Status(s) => print_status(&s),
+            Event::Settings(s) => print_settings(&s),
+            Event::Result(_) => {}
+        }
+    }
+    Ok(())
+}
+
+async fn settings() -> anyhow::Result<ExitCode> {
+    let s = open().await?;
+    print_settings(&s.settings);
+    s.close().await;
     Ok(ExitCode::SUCCESS)
+}
+
+/// Send one command and say how it went. Exit code 1 if the C6 refused it.
+async fn send(request: Request) -> anyhow::Result<ExitCode> {
+    let mut s = open().await?;
+    let result = s.command(request).await;
+    // The change it made arrives just after the result.
+    let after = Instant::now() + Duration::from_millis(500);
+    while result.is_ok() && s.next(after).await?.is_some() {}
+    let (status, settings) = (s.status.clone(), s.settings);
+    s.close().await;
+    if let Some(why) = result?.refusal() {
+        println!("Refused: {why}.");
+        return Ok(ExitCode::FAILURE);
+    }
+    println!("Done.");
+    match request {
+        Request::ChangeSettings(_) => print_settings(&settings),
+        Request::FlowRun => println!(
+            "The pump runs for 10 s. Then: canopy-cli set --flow <the ml measured, divided by 10>"
+        ),
+        _ => print_status(&status),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn time() -> anyhow::Result<ExitCode> {
+    let mut s = open().await?;
+    // The time goes in whole seconds: send it as one begins.
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?;
+    let next = now.as_secs() + 1;
+    tokio::time::sleep(Duration::from_secs(next) - now).await;
+    let result = s.command(Request::SetTime(u32::try_from(next)?)).await;
+    s.close().await;
+    Ok(match result?.refusal() {
+        Some(why) => {
+            println!("Refused: {why}.");
+            ExitCode::FAILURE
+        }
+        None => {
+            println!("Clock set to Unix {next}.");
+            ExitCode::SUCCESS
+        }
+    })
+}
+
+async fn calibrate(wet: bool) -> anyhow::Result<ExitCode> {
+    let mut s = open().await?;
+    let result = take_point(&mut s, wet).await;
+    s.close().await;
+    let (code, point) = result?;
+    let measured = point.map_or(String::new(), |(mv, spread)| {
+        format!(" ({mv} mV, readings spread {spread} mV)")
+    });
+    Ok(if code == Code::OK {
+        println!("Stored{measured}.");
+        ExitCode::SUCCESS
+    } else {
+        println!("Not stored: {}{measured}.", code.text());
+        ExitCode::FAILURE
+    })
+}
+
+/// Start it and wait for its result, which comes in Status.
+async fn take_point(s: &mut Session, wet: bool) -> anyhow::Result<(Code, Option<(u16, u16)>)> {
+    let before = s.status.cal_count;
+    let started = s.command(Request::Calibrate { wet }).await?;
+    if started.code != Code::OK {
+        return Ok((started.code, None));
+    }
+    eprintln!("Taking 10 readings: keep the sensor still...");
+    let until = Instant::now() + Duration::from_secs(20);
+    while s.status.cal_count == before {
+        if s.next(until).await?.is_none() {
+            anyhow::bail!("no result after 20 s: see `canopy-cli status`");
+        }
+    }
+    let st = &s.status;
+    Ok((
+        Code(st.cal_code),
+        st.cal_mv.map(|mv| (mv, st.cal_spread_mv)),
+    ))
+}
+
+fn print_settings(s: &Settings) {
+    let mv = |v: Option<u16>| v.map_or("not set".into(), |v| format!("{v} mV"));
+    println!(
+        "Automatic watering:  {}",
+        if s.automatic { "on" } else { "off" }
+    );
+    println!("Critical level:      {} %", s.critical_pct);
+    println!(
+        "Watering amount:     {}",
+        s.amount_ml.map_or("not set".into(), |v| format!("{v} ml"))
+    );
+    println!(
+        "Flow rate:           {:.1} ml/s",
+        f32::from(s.flow_dml) / 10.0
+    );
+    println!("Soak delay:          {} min", s.soak_min);
+    println!("Waterings per day:   {}", s.per_day);
+    println!(
+        "Calibration:         dry {}, wet {}",
+        mv(s.dry_mv),
+        mv(s.wet_mv)
+    );
 }
 
 fn print_status(s: &Status) {
@@ -178,5 +417,26 @@ fn print_status(s: &Status) {
     match (s.log_oldest, s.log_newest) {
         (Some(a), Some(b)) => println!("Log:        records {a}-{b}"),
         _ => println!("Log:        empty"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_command_line_is_consistent() {
+        use clap::CommandFactory;
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn flow_rates() {
+        assert_eq!(flow_rate("10"), Ok(100));
+        assert_eq!(flow_rate("9.96"), Ok(100));
+        assert_eq!(flow_rate("1.1"), Ok(11));
+        assert!(flow_rate("-1").is_err());
+        assert!(flow_rate("fast").is_err());
+        assert!(flow_rate("NaN").is_err());
     }
 }

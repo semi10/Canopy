@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #define BLE_PROTO_VERSION 1
@@ -40,9 +41,14 @@ typedef struct {
     uint32_t clock_s;  /* 0: not set */
     uint32_t uptime_s;
     uint32_t log_oldest, log_newest;
+    uint32_t reading_ms; /* not sent: when the reading was taken, so each one is notified */
 } ble_status_t;
 
 void ble_status_encode(const ble_status_t *s, uint8_t out[BLE_STATUS_LEN]);
+
+/* Whether nothing changed that a client should be told of: the running times, the clock
+ * and the uptime don't count, but starting or ending one does. */
+bool ble_status_same(const ble_status_t *a, const ble_status_t *b);
 
 /* A duration for the u16 fields: 65535 means none, so it ends at 65534. */
 uint16_t ble_u16_sat(int64_t v);

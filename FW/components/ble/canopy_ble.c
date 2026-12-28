@@ -8,6 +8,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 #include "host/ble_hs.h"
 #include "host/ble_store.h"
@@ -25,6 +26,20 @@ _Static_assert(CONFIG_BT_NIMBLE_MAX_CONNECTIONS == CANOPY_BLE_MAX_CONNS, "connec
 
 #define NVS_NAMESPACE "ble_bonds"
 #define KEY_RECENT "recent"
+#define KEY_LAYOUT "layout"
+
+/* Raise it whenever a characteristic is added, removed or moved. Bonded clients may keep
+ * the old layout; they are told once that it changed. */
+#define GATT_LAYOUT 2
+
+#define SUB_STATUS (1u << 0)
+#define SUB_SETTINGS (1u << 1)
+#define SUB_COMMAND (1u << 2)
+
+#define RESULT_QUEUE_LEN 8
+/* The ATT error for a command from a client that did not subscribe to the answers:
+ * "Client Characteristic Configuration Descriptor Improperly Configured". */
+#define ATT_ERR_NOT_SUBSCRIBED 0xfd
 
 /* NimBLE's security level 1 refuses every pairing request; 0 sets no limit. Encryption
  * with a stored bond is not a pairing request, so it works at both. */
@@ -36,11 +51,17 @@ _Static_assert(CONFIG_BT_NIMBLE_MAX_CONNECTIONS == CANOPY_BLE_MAX_CONNS, "connec
     BLE_UUID128_INIT(0xdc, 0xfc, 0x03, 0xed, 0x74, 0xf6, 0xa7, 0xac, 0x49, 0x4e, 0xf4, 0x79, (n), 0x00, 0x82, 0xd3)
 static const ble_uuid128_t SVC_UUID = CANOPY_UUID(0x01);
 static const ble_uuid128_t STATUS_UUID = CANOPY_UUID(0x02);
+static const ble_uuid128_t SETTINGS_UUID = CANOPY_UUID(0x03);
+static const ble_uuid128_t COMMAND_UUID = CANOPY_UUID(0x04);
+static uint16_t s_h_status, s_h_settings, s_h_command; /* value handles */
 
 typedef struct {
     bool used;
     bool secured; /* encrypted with a stored bond */
     uint16_t handle;
+    canopy_ble_client_t id;
+    uint8_t subs; /* SUB_*: what the client subscribed to in this connection */
+    uint8_t owed; /* subscribed, but not sent its first message yet */
     struct ble_npl_callout deadline;
 } link_t;
 
@@ -51,7 +72,19 @@ static bond_list_t s_bonds;
 static bool s_window;
 static int64_t s_window_end_us;
 static struct ble_npl_callout s_window_timer;
-static struct ble_npl_event s_ev_open, s_ev_clear;
+static struct ble_npl_event s_ev_open, s_ev_clear, s_ev_update, s_ev_results;
+static canopy_ble_client_t s_next_id;
+
+typedef struct {
+    canopy_ble_client_t to;
+    uint8_t data[BLE_RESULT_LEN];
+} result_t;
+static QueueHandle_t s_results;
+
+/* What subscribers were last told. */
+static bool s_told_status, s_told_settings;
+static ble_status_t s_last_status;
+static uint8_t s_last_settings[BLE_SETTINGS_LEN];
 static bool s_started;
 
 static portMUX_TYPE s_info_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -208,6 +241,144 @@ static int on_store_status(struct ble_store_status_event *ev, void *arg)
     return BLE_HS_EUNKNOWN;
 }
 
+/* NimBLE stores what a bonded client subscribed to and restores it at the next connection.
+ * A client subscribes on every connect (PROTOCOL.md), which then changes nothing, so
+ * NimBLE would not report it and the first Status would never go out. So the stored
+ * subscriptions to our characteristics are deleted before NimBLE restores them, which it
+ * does right after reporting the encryption. The standard Service Changed one stays.
+ * (Filtering them in ble_hs_cfg.store_write_cb doesn't work: NimBLE sets that callback
+ * again while it starts.) */
+static void forget_subscriptions(const ble_addr_t *peer)
+{
+    const uint16_t ours[] = {s_h_status, s_h_settings, s_h_command};
+    for (size_t i = 0; i < sizeof ours / sizeof ours[0]; i++) {
+        struct ble_store_key_cccd key = {.peer_addr = *peer, .chr_val_handle = ours[i]};
+        int rc = ble_store_delete_cccd(&key);
+        if (rc != 0 && rc != BLE_HS_ENOENT) {
+            ESP_LOGW(TAG, "Deleting a stored subscription failed: %d", rc);
+        }
+    }
+}
+
+/* After an update that changed the characteristics: tell every bonded client, at its next
+ * connection, to look at them again. */
+static void announce_layout(void)
+{
+    nvs_handle_t h;
+    uint8_t v = 0;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    if (nvs_get_u8(h, KEY_LAYOUT, &v) != ESP_OK || v != GATT_LAYOUT) {
+        ble_svc_gatt_changed(0x0001, 0xffff);
+        if (nvs_set_u8(h, KEY_LAYOUT, GATT_LAYOUT) != ESP_OK || nvs_commit(h) != ESP_OK) {
+            ESP_LOGE(TAG, "Saving the layout number failed: clients are told again at the next boot");
+        }
+        ESP_LOGI(TAG, "The characteristics changed: bonded clients will be told");
+    }
+    nvs_close(h);
+}
+
+/* ---- notifications ---- */
+
+static void settings_message(uint8_t b[BLE_SETTINGS_LEN])
+{
+    uint16_t v[BLE_SETTINGS_COUNT];
+    s_cfg.get_settings(v);
+    ble_settings_encode(v, b);
+}
+
+static bool notify(const link_t *l, uint16_t attr, const uint8_t *b, uint16_t len)
+{
+    struct os_mbuf *om = ble_hs_mbuf_from_flat(b, len);
+    int rc = om ? ble_gatts_notify_custom(l->handle, attr, om) : BLE_HS_ENOMEM; /* it frees om */
+    if (rc != 0 && rc != BLE_HS_ENOTCONN) {
+        ESP_LOGW(TAG, "Notifying connection %u failed: %d", l->handle, rc);
+    }
+    return rc == 0;
+}
+
+/* Send what a link has just subscribed to, once it is encrypted with a stored bond. */
+static void send_owed(link_t *l)
+{
+    if (!l->secured) {
+        return;
+    }
+    uint8_t owed = l->owed;
+    if (owed & SUB_STATUS) {
+        ble_status_t st = {0};
+        uint8_t b[BLE_STATUS_LEN];
+        s_cfg.get_status(&st);
+        ble_status_encode(&st, b);
+        if (notify(l, s_h_status, b, sizeof b)) {
+            l->owed &= (uint8_t)~SUB_STATUS;
+        }
+    }
+    if (owed & SUB_SETTINGS) {
+        uint8_t b[BLE_SETTINGS_LEN];
+        settings_message(b);
+        if (notify(l, s_h_settings, b, sizeof b)) {
+            l->owed &= (uint8_t)~SUB_SETTINGS;
+        }
+    }
+}
+
+/* To every subscriber. One that could not be sent it is owed it: tried at the next update,
+ * at most a minute later. */
+static void tell_all(uint8_t sub, uint16_t attr, const uint8_t *b, uint16_t len)
+{
+    for (int i = 0; i < CANOPY_BLE_MAX_CONNS; i++) {
+        link_t *l = &s_link[i];
+        if (l->used && l->secured && (l->subs & sub)) {
+            if (notify(l, attr, b, len)) {
+                l->owed &= (uint8_t)~sub;
+            } else {
+                l->owed |= sub;
+            }
+        }
+    }
+}
+
+static void on_update(struct ble_npl_event *ev)
+{
+    (void)ev;
+    ble_status_t st = {0};
+    s_cfg.get_status(&st);
+    if (!s_told_status || !ble_status_same(&st, &s_last_status)) {
+        uint8_t b[BLE_STATUS_LEN];
+        ble_status_encode(&st, b);
+        s_last_status = st;
+        s_told_status = true;
+        tell_all(SUB_STATUS, s_h_status, b, sizeof b);
+    }
+    uint8_t set[BLE_SETTINGS_LEN];
+    settings_message(set);
+    if (!s_told_settings || memcmp(set, s_last_settings, sizeof set) != 0) {
+        memcpy(s_last_settings, set, sizeof set);
+        s_told_settings = true;
+        tell_all(SUB_SETTINGS, s_h_settings, set, sizeof set);
+    }
+    for (int i = 0; i < CANOPY_BLE_MAX_CONNS; i++) {
+        if (s_link[i].used && s_link[i].owed) {
+            send_owed(&s_link[i]);
+        }
+    }
+}
+
+static void on_results(struct ble_npl_event *ev)
+{
+    (void)ev;
+    result_t r;
+    while (xQueueReceive(s_results, &r, 0) == pdTRUE) {
+        for (int i = 0; i < CANOPY_BLE_MAX_CONNS; i++) {
+            link_t *l = &s_link[i];
+            if (l->used && l->secured && l->id == r.to && (l->subs & SUB_COMMAND)) {
+                notify(l, s_h_command, r.data, sizeof r.data);
+            }
+        }
+    }
+}
+
 /* ---- the GATT service ---- */
 
 static int on_status_read(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
@@ -228,6 +399,49 @@ static int on_status_read(uint16_t conn, uint16_t attr, struct ble_gatt_access_c
     return os_mbuf_append(ctxt->om, b, sizeof b) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
 }
 
+static int on_settings_read(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    (void)attr;
+    (void)arg;
+    link_t *l = find_link(conn);
+    if (ctxt->op != BLE_GATT_ACCESS_OP_READ_CHR) {
+        return BLE_ATT_ERR_UNLIKELY;
+    }
+    if (!l || !l->secured) {
+        return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
+    }
+    uint8_t b[BLE_SETTINGS_LEN];
+    settings_message(b);
+    return os_mbuf_append(ctxt->om, b, sizeof b) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+}
+
+static int on_command_write(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    (void)attr;
+    (void)arg;
+    link_t *l = find_link(conn);
+    if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) {
+        return BLE_ATT_ERR_UNLIKELY;
+    }
+    if (!l || !l->secured) {
+        return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
+    }
+    if (!(l->subs & SUB_COMMAND)) {
+        return ATT_ERR_NOT_SUBSCRIBED; /* nobody would hear the answer */
+    }
+    uint8_t b[BLE_COMMAND_MAX_LEN];
+    uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
+    if (len < BLE_COMMAND_MIN_LEN) {
+        return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN; /* no number to answer to */
+    }
+    len = len < sizeof b ? len : sizeof b; /* a newer client may send more */
+    if (os_mbuf_copydata(ctxt->om, 0, len, b) != 0) {
+        return BLE_ATT_ERR_UNLIKELY;
+    }
+    s_cfg.on_command(l->id, b, len);
+    return 0;
+}
+
 static const struct ble_gatt_svc_def SERVICES[] = {
     {
         .type = BLE_GATT_SVC_TYPE_PRIMARY,
@@ -236,7 +450,23 @@ static const struct ble_gatt_svc_def SERVICES[] = {
             {
                 .uuid = &STATUS_UUID.u,
                 .access_cb = on_status_read,
-                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC,
+                .val_handle = &s_h_status,
+                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_NOTIFY |
+                         BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC,
+            },
+            {
+                .uuid = &SETTINGS_UUID.u,
+                .access_cb = on_settings_read,
+                .val_handle = &s_h_settings,
+                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_NOTIFY |
+                         BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC,
+            },
+            {
+                .uuid = &COMMAND_UUID.u,
+                .access_cb = on_command_write,
+                .val_handle = &s_h_command,
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_NOTIFY |
+                         BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC,
             },
             {0},
         },
@@ -352,6 +582,8 @@ static link_t *link_for(uint16_t handle)
             l = &s_link[i];
             l->used = true;
             l->secured = false;
+            l->subs = l->owed = 0;
+            l->id = ++s_next_id;
             l->handle = handle;
             ble_npl_callout_reset(&l->deadline,
                                   ble_npl_time_ms_to_ticks32(CANOPY_BLE_ENCRYPT_S * 1000));
@@ -404,6 +636,7 @@ static void on_encrypted(uint16_t handle, int status)
     }
     l->secured = true;
     ble_npl_callout_stop(&l->deadline);
+    forget_subscriptions(&d.peer_id_addr);
     char s[18];
     ESP_LOGI(TAG, "Connection %u: %s is bonded and encrypted", handle, addr_str(d.peer_id_addr.val, s));
     bond_id_t id = to_bond(&d.peer_id_addr);
@@ -417,6 +650,31 @@ static void on_encrypted(uint16_t handle, int status)
     if (paired) {
         on_close_window(NULL); /* one pairing per triple press (System ADR-013) */
     }
+    if (l->owed) {
+        ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_ev_update);
+    }
+}
+
+static void on_subscribe(uint16_t handle, uint16_t attr, bool on, bool ended)
+{
+    uint8_t sub = attr == s_h_status     ? SUB_STATUS
+                  : attr == s_h_settings ? SUB_SETTINGS
+                  : attr == s_h_command  ? SUB_COMMAND
+                                         : 0;
+    link_t *l = !sub ? NULL : ended ? find_link(handle) : link_for(handle);
+    if (!l) {
+        return;
+    }
+    if (!on) {
+        l->subs &= (uint8_t)~sub;
+        l->owed &= (uint8_t)~sub;
+        return;
+    }
+    l->subs |= sub;
+    l->owed |= sub & (SUB_STATUS | SUB_SETTINGS); /* the state now, so nothing is missed */
+    /* Not from here: NimBLE confirms the subscription after this returns, and a client
+     * may drop what comes before that (BlueZ does). */
+    ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_ev_update);
 }
 
 static int on_gap(struct ble_gap_event *ev, void *arg)
@@ -448,6 +706,10 @@ static int on_gap(struct ble_gap_event *ev, void *arg)
     case BLE_GAP_EVENT_ENC_CHANGE:
         on_encrypted(ev->enc_change.conn_handle, ev->enc_change.status);
         publish();
+        break;
+    case BLE_GAP_EVENT_SUBSCRIBE:
+        on_subscribe(ev->subscribe.conn_handle, ev->subscribe.attr_handle,
+                     ev->subscribe.cur_notify, ev->subscribe.reason == BLE_GAP_SUBSCRIBE_REASON_TERM);
         break;
     case BLE_GAP_EVENT_REPEAT_PAIRING: {
         /* The device lost its side of the bond. Only inside the window: outside it the
@@ -489,6 +751,7 @@ static void on_sync(void)
     ESP_LOGI(TAG, "Address %s (%s)", addr_str(a, s),
              s_own_addr_type == BLE_OWN_ADDR_PUBLIC ? "public" : "random");
     load_bonds();
+    announce_layout();
     advertise();
     publish();
     ESP_LOGI(TAG, "Advertising as \"%s\"", CANOPY_BLE_DEVICE_NAME);
@@ -510,8 +773,11 @@ void ble_store_config_init(void); /* NimBLE has no header for it */
 
 esp_err_t canopy_ble_start(const canopy_ble_cfg_t *cfg)
 {
-    ESP_RETURN_ON_FALSE(cfg && cfg->get_status, ESP_ERR_INVALID_ARG, TAG, "no status source");
+    ESP_RETURN_ON_FALSE(cfg && cfg->get_status && cfg->get_settings && cfg->on_command,
+                        ESP_ERR_INVALID_ARG, TAG, "callbacks missing");
     s_cfg = *cfg;
+    s_results = xQueueCreate(RESULT_QUEUE_LEN, sizeof(result_t));
+    ESP_RETURN_ON_FALSE(s_results, ESP_ERR_NO_MEM, TAG, "result queue");
     ESP_RETURN_ON_ERROR(nimble_port_init(), TAG, "nimble_port_init");
 
     ble_hs_cfg.sync_cb = on_sync;
@@ -529,6 +795,8 @@ esp_err_t canopy_ble_start(const canopy_ble_cfg_t *cfg)
     struct ble_npl_eventq *q = nimble_port_get_dflt_eventq();
     ble_npl_event_init(&s_ev_open, on_open_window, NULL);
     ble_npl_event_init(&s_ev_clear, on_clear, NULL);
+    ble_npl_event_init(&s_ev_update, on_update, NULL);
+    ble_npl_event_init(&s_ev_results, on_results, NULL);
     ble_npl_callout_init(&s_window_timer, q, on_close_window, NULL);
     for (int i = 0; i < CANOPY_BLE_MAX_CONNS; i++) {
         ble_npl_callout_init(&s_link[i].deadline, q, on_deadline, &s_link[i]);
@@ -551,6 +819,24 @@ void canopy_ble_open_window(void)
     if (s_started) {
         ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_ev_open);
     }
+}
+
+void canopy_ble_update(void)
+{
+    if (s_started) {
+        ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_ev_update); /* once, if already queued */
+    }
+}
+
+void canopy_ble_send_result(canopy_ble_client_t to, const uint8_t result[BLE_RESULT_LEN])
+{
+    result_t r = {.to = to};
+    memcpy(r.data, result, sizeof r.data);
+    if (xQueueSend(s_results, &r, 0) != pdTRUE) {
+        ESP_LOGE(TAG, "Too many results waiting: one was dropped");
+        return;
+    }
+    ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_ev_results);
 }
 
 void canopy_ble_clear_bonds(void)

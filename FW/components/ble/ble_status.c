@@ -41,6 +41,16 @@ void ble_status_encode(const ble_status_t *s, uint8_t out[BLE_STATUS_LEN])
     put32(out + 40, s->log_newest);
 }
 
+bool ble_status_same(const ble_status_t *a, const ble_status_t *b)
+{
+    return a->pct == b->pct && a->mv == b->mv && a->reading_ms == b->reading_ms &&
+           a->flags == b->flags && a->blockers == b->blockers && a->pump == b->pump &&
+           a->runs_24h == b->runs_24h && a->pump_planned_ds == b->pump_planned_ds &&
+           (a->check_s == BLE_NONE_U16) == (b->check_s == BLE_NONE_U16) &&
+           a->cal_count == b->cal_count && (a->clock_s == 0) == (b->clock_s == 0) &&
+           a->log_oldest == b->log_oldest && a->log_newest == b->log_newest;
+}
+
 uint16_t ble_u16_sat(int64_t v)
 {
     return v < 0 ? 0 : v >= BLE_NONE_U16 ? BLE_NONE_U16 - 1 : (uint16_t)v;

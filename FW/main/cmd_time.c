@@ -1,6 +1,6 @@
 /*
  * Clock commands (FW task 4.3): show the clock, and set it through the app task
- * (as BLE will in Phase 5), which writes the time records (System ADR-012).
+ * (as BLE does), which writes the time records (System ADR-012).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,9 +68,9 @@ static int cmd_time(int argc, char **argv)
             return 1;
         }
         char msg[112];
-        esp_err_t err = app_time_set((uint32_t)v, WATERING_BY_CONSOLE, msg, sizeof msg);
+        ble_code_t code = app_time_set((uint32_t)v, WATERING_BY_CONSOLE, msg, sizeof msg);
         printf("%s\n", msg);
-        return err == ESP_OK ? 0 : 1;
+        return code == BLE_CODE_OK ? 0 : 1;
     }
     printf("usage:\n"
            "  time               show the clock (UTC), the uptime and the last reset\n"
