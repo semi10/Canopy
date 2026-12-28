@@ -27,19 +27,23 @@ static bool header_seq(const flashlog_ring_t *r, uint32_t sector, uint32_t *firs
 
 /*
  * The records of a sector form a chain: the first has the header's sequence number
- * and each next one +1. A record cut short spends its slot but not its number, so
- * the chain goes on past it. A slot is taken only if it decodes and is the next link:
- * a record cut short that happens to pass its CRC, or garbage left by an erase cut
- * short, would also need the exact expected number (FW ADR-010).
+ * and each next one +1. A record cut short spends its slot but not its number; a
+ * record damaged later (task 4.5) spends its slot and its number. So after `skipped`
+ * slots that were not taken, the next link is any number from *expect to *expect +
+ * skipped. A slot is taken only if it decodes and is such a link: a record cut short
+ * that happens to pass its CRC, or garbage left by an erase cut short, would also need
+ * a number in that window (FW ADR-010). Blank slots are not passed in.
  */
-static bool take(const uint8_t *p, uint32_t *expect, flashlog_rec_t *rec)
+static bool take(const uint8_t *p, uint32_t *expect, uint32_t *skipped, flashlog_rec_t *rec)
 {
-    if (!flashlog_rec_decode(p, rec) || rec->type == FLASHLOG_SECTOR_HEADER ||
-        rec->seq != *expect) {
-        return false;
+    if (flashlog_rec_decode(p, rec) && rec->type != FLASHLOG_SECTOR_HEADER &&
+        rec->seq >= *expect && rec->seq - *expect <= *skipped) {
+        *expect = rec->seq + 1;
+        *skipped = 0;
+        return true;
     }
-    (*expect)++;
-    return true;
+    (*skipped)++;
+    return false;
 }
 
 static void update_oldest(flashlog_ring_t *r)
@@ -60,6 +64,23 @@ static int read_chunk(const flashlog_ring_t *r, uint32_t sector, uint32_t slot, 
     return r->flash.read(r->flash.ctx, slot_offset(sector, slot), b, *n * FLASHLOG_REC_SIZE);
 }
 
+/* How many slots of a sector are not blank (0 to 256); -1 on a read error. */
+static int used_slots(const flashlog_ring_t *r, uint32_t sector)
+{
+    int used = 0;
+    for (uint32_t slot = 0; slot < FLASHLOG_SLOTS; slot += CHUNK_SLOTS) {
+        uint8_t b[CHUNK_SLOTS * FLASHLOG_REC_SIZE];
+        uint32_t got;
+        if (read_chunk(r, sector, slot, b, &got) != 0) {
+            return -1;
+        }
+        for (uint32_t i = 0; i < got; i++) {
+            used += !flashlog_slot_blank(b + i * FLASHLOG_REC_SIZE);
+        }
+    }
+    return used;
+}
+
 int flashlog_ring_open(flashlog_ring_t *r, const flashlog_flash_t *f)
 {
     if (!f || f->sectors < 2 || f->sectors > FLASHLOG_MAX_SECTORS) {
@@ -70,8 +91,9 @@ int flashlog_ring_open(flashlog_ring_t *r, const flashlog_flash_t *f)
 
     uint32_t max_seq = 0, max_sector = 0;
     uint32_t last_used[FLASHLOG_MAX_SECTORS] = {0}; /* the highest slot written, 0 if none */
+    uint32_t tail[FLASHLOG_MAX_SECTORS] = {0};      /* slots not taken after the last link */
     for (uint32_t s = 0; s < f->sectors; s++) {
-        uint32_t expect;
+        uint32_t expect, skipped = 0;
         if (!header_seq(r, s, &expect)) {
             continue; /* never written, or an erase cut short: treated as blank */
         }
@@ -88,8 +110,8 @@ int flashlog_ring_open(flashlog_ring_t *r, const flashlog_flash_t *f)
                 }
                 last_used[s] = slot + i;
                 flashlog_rec_t rec;
-                if (!take(p, &expect, &rec)) {
-                    continue; /* a record cut short */
+                if (!take(p, &expect, &skipped, &rec)) {
+                    continue; /* a record cut short, or damaged */
                 }
                 if (r->first[s] == 0) {
                     r->first[s] = rec.seq;
@@ -100,6 +122,7 @@ int flashlog_ring_open(flashlog_ring_t *r, const flashlog_flash_t *f)
                 }
             }
         }
+        tail[s] = skipped;
     }
 
     if (max_seq == 0) {
@@ -113,7 +136,30 @@ int flashlog_ring_open(flashlog_ring_t *r, const flashlog_flash_t *f)
     r->head_sector = max_sector;
     r->head_slot = last_used[max_sector] + 1;
     r->head_ready = true;
-    r->next_seq = max_seq + 1;
+    /* Each slot not taken after the newest record may have used a number (a record
+     * damaged after it was written): skip them, so a number is never used twice
+     * (System ADR-012). A record cut short leaves a gap of one instead. */
+    r->next_seq = max_seq + 1 + tail[max_sector];
+    /* The sector after the newest one, if it holds data but no valid header, may be
+     * the newest sector with its header damaged (task 4.5): its records are lost, but
+     * their numbers must not be used again. Skip one number per slot it uses. (It may
+     * instead be an erase cut short: then the numbers skipped are only a gap.) */
+    uint32_t nx = (max_sector + 1) % f->sectors, nx_first;
+    bool nx_header = header_seq(r, nx, &nx_first);
+    if (!nx_header) {
+        int used = used_slots(r, nx);
+        if (used < 0) {
+            return FLASHLOG_ERR_FLASH;
+        }
+        r->next_seq += (uint32_t)used;
+    } else if (nx_first >= max_seq + 1 && nx_first <= r->next_seq && tail[nx] > 0) {
+        /* The newest sector after all, with a header but no record that reads (its
+         * first records damaged): their numbers start at its header's. A header with
+         * any other number is an old sector's, or not to be trusted. */
+        if (nx_first + tail[nx] > r->next_seq) {
+            r->next_seq = nx_first + tail[nx];
+        }
+    }
     r->newest_seq = max_seq;
     update_oldest(r);
     return 0;
@@ -186,7 +232,7 @@ int flashlog_ring_read(const flashlog_ring_t *r, uint32_t from, flashlog_rec_t *
                 break;
             }
         }
-        uint32_t expect;
+        uint32_t expect, skipped = 0;
         if (skip || !header_seq(r, s, &expect)) {
             continue;
         }
@@ -197,8 +243,12 @@ int flashlog_ring_read(const flashlog_ring_t *r, uint32_t from, flashlog_rec_t *
                 return FLASHLOG_ERR_FLASH;
             }
             for (uint32_t i = 0; i < got && n < max; i++) {
+                const uint8_t *p = b + i * FLASHLOG_REC_SIZE;
                 flashlog_rec_t rec;
-                if (take(b + i * FLASHLOG_REC_SIZE, &expect, &rec) && rec.seq >= from) {
+                if (flashlog_slot_blank(p)) {
+                    continue;
+                }
+                if (take(p, &expect, &skipped, &rec) && rec.seq >= from) {
                     out[n++] = rec;
                 }
             }

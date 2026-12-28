@@ -97,6 +97,10 @@ static flashlog_flash_t flash_of(sim_t *f)
                               .erase_sector = sim_erase, .sectors = f->sectors};
 }
 
+/* Every seq an append acknowledged, so a check knows which numbers were used. */
+#define ACKED_MAX (1u << 17)
+static uint8_t acked[ACKED_MAX];
+
 static void sim_init(uint32_t sectors, uint8_t fill)
 {
     memset(sim.mem, fill, sizeof sim.mem);
@@ -106,12 +110,19 @@ static void sim_init(uint32_t sectors, uint8_t fill)
     sim.cut_bytes = sim.cut_erases = -1;
     sim.power_lost = false;
     sim.rnd = 1;
+    memset(acked, 0, sizeof acked);
 }
 
 static void open_ring(void)
 {
     flashlog_flash_t f = flash_of(&sim);
     TEST_ASSERT_EQUAL(0, flashlog_ring_open(&ring, &f));
+}
+
+static void mark_acked(uint32_t seq)
+{
+    TEST_ASSERT_TRUE(seq < ACKED_MAX);
+    acked[seq] = 1;
 }
 
 /* Append n test records whose data is their own seq, as a check. */
@@ -122,7 +133,38 @@ static void append_n(uint32_t n)
                               .type = FLASHLOG_TEST, .flags = FLASHLOG_FLAG_UNSYNCED};
         TEST_ASSERT_EQUAL(0, flashlog_ring_append(&ring, &rec));
         TEST_ASSERT_EQUAL_UINT32(rec.data, rec.seq);
+        if (rec.seq < ACKED_MAX) {
+            acked[rec.seq] = 1;
+        }
     }
+}
+
+/* Read the whole log and check it holds seq oldest..newest in order, genuine, with at
+ * most max_gaps gaps of one number (a slot spent by a record cut short or damaged). */
+static uint32_t check_gaps(int max_gaps)
+{
+    static flashlog_rec_t out[FLASHLOG_MAX_SECTORS * FLASHLOG_SLOTS];
+    int n = flashlog_ring_read(&ring, 0, out, (int)(sizeof out / sizeof out[0]));
+    TEST_ASSERT_TRUE(n >= 0);
+    if (n == 0) {
+        TEST_ASSERT_EQUAL_UINT32(0, ring.oldest_seq);
+        return 0;
+    }
+    TEST_ASSERT_EQUAL_UINT32(ring.oldest_seq, out[0].seq);
+    TEST_ASSERT_EQUAL_UINT32(ring.newest_seq, out[n - 1].seq);
+    int gaps = 0;
+    for (int i = 0; i < n; i++) {
+        if (i > 0 && out[i].seq != out[i - 1].seq + 1) {
+            TEST_ASSERT_EQUAL_UINT32_MESSAGE(out[i - 1].seq + 2, out[i].seq, "a gap of more than one");
+            gaps++;
+        }
+        TEST_ASSERT_EQUAL_UINT32(out[i].seq, out[i].data);
+        TEST_ASSERT_EQUAL_UINT32(1000 + out[i].seq, out[i].time);
+        TEST_ASSERT_EQUAL_UINT8(FLASHLOG_TEST, out[i].type);
+    }
+    TEST_ASSERT_TRUE_MESSAGE(gaps <= max_gaps, "too many gaps");
+    TEST_ASSERT_EQUAL(0, sim.overwrites);
+    return (uint32_t)n;
 }
 
 /* Read the whole log and check it holds seq oldest..newest, each once, in order. */
@@ -321,6 +363,201 @@ static void test_a_sector_without_its_header_is_ignored(void)
     TEST_ASSERT_EQUAL_UINT32(600, ring.newest_seq);
 }
 
+/* ---- corruption (FW task 4.5) ---- */
+
+static uint8_t *slot_at(uint32_t sector, uint32_t slot)
+{
+    return sim.mem + sector * FLASHLOG_SECTOR_SIZE + slot * FLASHLOG_REC_SIZE;
+}
+
+/* The slot that holds seq (it must be there). */
+static uint8_t *slot_of(uint32_t seq)
+{
+    for (uint32_t s = 0; s < sim.sectors; s++) {
+        for (uint32_t slot = 1; slot < FLASHLOG_SLOTS; slot++) {
+            flashlog_rec_t r;
+            if (flashlog_rec_decode(slot_at(s, slot), &r) && r.type == FLASHLOG_TEST && r.seq == seq) {
+                return slot_at(s, slot);
+            }
+        }
+    }
+    TEST_FAIL_MESSAGE("seq not in flash");
+    return NULL;
+}
+
+/* A bit that decays from 1 to 0 in a record already written: the CRC no longer matches. */
+static void damage(uint8_t *p)
+{
+    for (int i = 8; i < FLASHLOG_REC_SIZE; i++) {
+        for (int bit = 0; bit < 8; bit++) {
+            if (p[i] & (1u << bit)) {
+                p[i] &= (uint8_t)~(1u << bit);
+                flashlog_rec_t r;
+                TEST_ASSERT_FALSE(flashlog_rec_decode(p, &r));
+                return;
+            }
+        }
+    }
+    TEST_FAIL_MESSAGE("no bit to clear");
+}
+
+/* A record with a valid CRC but the wrong number, in place of the record in slot p. */
+static void forge(uint8_t *p, uint32_t seq)
+{
+    flashlog_rec_t r = {.seq = seq, .time = 1000 + seq, .data = seq, .type = FLASHLOG_TEST,
+                        .flags = FLASHLOG_FLAG_UNSYNCED};
+    flashlog_rec_encode(&r, p);
+}
+
+/* The whole log reads as oldest..newest without `missing`, each once, in order and genuine. */
+static void check_without(const uint32_t *missing, int n_missing)
+{
+    static flashlog_rec_t out[FLASHLOG_MAX_SECTORS * FLASHLOG_SLOTS];
+    int n = flashlog_ring_read(&ring, 0, out, (int)(sizeof out / sizeof out[0]));
+    uint32_t expect = ring.oldest_seq;
+    for (int i = 0; i < n; i++) {
+        for (int m = 0; m < n_missing; m++) {
+            if (expect == missing[m]) {
+                expect++;
+                m = -1; /* missing numbers may follow each other */
+            }
+        }
+        TEST_ASSERT_EQUAL_UINT32(expect, out[i].seq);
+        TEST_ASSERT_EQUAL_UINT32(out[i].seq, out[i].data);
+        expect++;
+    }
+    TEST_ASSERT_EQUAL_UINT32(ring.newest_seq + 1, expect);
+}
+
+/* Then writing goes on, after every number used before, over no used slot. */
+static void check_goes_on(uint32_t used_up_to)
+{
+    unsigned overwrites = sim.overwrites;
+    TEST_ASSERT_TRUE_MESSAGE(ring.next_seq > used_up_to, "a number used twice");
+    uint32_t first_new = ring.next_seq;
+    append_n(300);
+    TEST_ASSERT_EQUAL(overwrites, sim.overwrites);
+    flashlog_rec_t out[300];
+    TEST_ASSERT_EQUAL(300, flashlog_ring_read(&ring, first_new, out, 300));
+    for (int i = 0; i < 300; i++) {
+        TEST_ASSERT_EQUAL_UINT32(first_new + (uint32_t)i, out[i].seq);
+    }
+}
+
+static void test_a_damaged_record_loses_only_itself(void)
+{
+    append_n(600); /* sectors: 1-255, 256-510, 511-600 (the newest) */
+    damage(slot_of(300)); /* the middle of a full sector */
+    damage(slot_of(560)); /* the middle of the newest sector */
+    const uint32_t missing[] = {300, 560};
+    check_without(missing, 2); /* as the C6 reads it live */
+    open_ring();
+    TEST_ASSERT_EQUAL_UINT32(1, ring.oldest_seq);
+    TEST_ASSERT_EQUAL_UINT32(600, ring.newest_seq);
+    check_without(missing, 2);
+    check_goes_on(600);
+}
+
+static void test_damaged_records_one_after_another(void)
+{
+    append_n(600);
+    for (uint32_t seq = 400; seq < 410; seq++) {
+        damage(slot_of(seq));
+    }
+    damage(slot_of(1)); /* the first record of the log */
+    damage(slot_of(511)); /* the first record of the newest sector */
+    const uint32_t missing[] = {1, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 511};
+    open_ring();
+    TEST_ASSERT_EQUAL_UINT32(2, ring.oldest_seq);
+    check_without(missing, 12);
+    check_goes_on(600);
+}
+
+static void test_a_damaged_newest_record_is_not_used_again(void)
+{
+    append_n(600);
+    damage(slot_of(600));
+    damage(slot_of(599));
+    open_ring();
+    TEST_ASSERT_EQUAL_UINT32(598, ring.newest_seq);
+    check_without(NULL, 0);
+    TEST_ASSERT_EQUAL_UINT32(601, ring.next_seq);
+    check_goes_on(600); /* 599 and 600 may have been read already: never again */
+}
+
+static void test_a_damaged_first_record_of_the_newest_sector(void)
+{
+    append_n(511); /* 511 is the first record of sector 2, and the newest */
+    damage(slot_of(511));
+    open_ring();
+    TEST_ASSERT_EQUAL_UINT32(510, ring.newest_seq);
+    check_without(NULL, 0);
+    TEST_ASSERT_EQUAL_UINT32(512, ring.next_seq);
+    check_goes_on(511);
+}
+
+static void test_a_record_with_the_wrong_number_is_skipped(void)
+{
+    append_n(600);
+    forge(slot_of(300), 5);      /* an old number */
+    forge(slot_of(400), 401);    /* the next record's number: 401 must come once */
+    forge(slot_of(450), 100000); /* a number from far ahead */
+    forge(slot_of(560), 560 + 3);
+    const uint32_t missing[] = {300, 400, 450, 560};
+    check_without(missing, 4);
+    open_ring();
+    TEST_ASSERT_EQUAL_UINT32(600, ring.newest_seq);
+    check_without(missing, 4);
+    check_goes_on(600);
+}
+
+static void test_a_damaged_header_of_the_newest_sector(void)
+{
+    append_n(600);
+    damage(slot_at(2, 0)); /* the header of the newest sector: 511-600 are lost */
+    open_ring();
+    TEST_ASSERT_EQUAL_UINT32(510, ring.newest_seq);
+    check_without(NULL, 0);
+    check_goes_on(600); /* 511-600 may have been read already: never again */
+}
+
+static void test_a_damaged_header_of_an_older_sector(void)
+{
+    append_n(600);
+    damage(slot_at(0, 0)); /* the oldest sector: 1-255 are lost */
+    open_ring();
+    TEST_ASSERT_EQUAL_UINT32(256, ring.oldest_seq);
+    TEST_ASSERT_EQUAL_UINT32(600, ring.newest_seq);
+    check_without(NULL, 0);
+    check_goes_on(600);
+}
+
+static void test_a_partition_of_zeros_reads_as_empty(void)
+{
+    sim_init(4, 0x00);
+    open_ring();
+    TEST_ASSERT_EQUAL_UINT32(0, ring.newest_seq);
+    TEST_ASSERT_EQUAL_UINT32(1, ring.next_seq);
+    append_n(300);
+    TEST_ASSERT_EQUAL(300, check_all());
+    open_ring();
+    TEST_ASSERT_EQUAL(300, check_all());
+}
+
+static void test_an_exactly_full_partition(void)
+{
+    uint32_t cap = flashlog_ring_capacity(&ring); /* 4 sectors: 1020 */
+    append_n(cap);
+    TEST_ASSERT_EQUAL(cap, check_all()); /* nothing dropped yet */
+    open_ring();
+    TEST_ASSERT_EQUAL(cap, check_all());
+    append_n(1); /* enters the oldest sector: 1-255 go */
+    TEST_ASSERT_EQUAL_UINT32(256, ring.oldest_seq);
+    TEST_ASSERT_EQUAL(cap - (FLASHLOG_SLOTS - 1) + 1, check_all());
+    open_ring();
+    TEST_ASSERT_EQUAL(cap - (FLASHLOG_SLOTS - 1) + 1, check_all());
+}
+
 /* ---- power cuts (FW task 4.2) ---- */
 
 static sim_t snapshot;
@@ -329,50 +566,65 @@ static sim_t snapshot;
 #define ONE_CUT_KEEP (3 * (FLASHLOG_SLOTS - 1) - 1)
 /* After a cut in every boot, a few slots per sector are spent. */
 #define MANY_CUTS_KEEP 600
+/* After a cut, the next number is at most this far past the newest record. */
+#define CUT_WRITE_SKIP 2u
+#define CUT_ERASE_SKIP (2u + FLASHLOG_SLOTS)
 
 /*
- * After a power cut and a reboot: every record read is genuine (its data is its seq)
- * and in order; the last `keep` acknowledged records are all there, with no hole;
- * nothing past the last acknowledged one but the one cut short; and writing goes on
- * without writing over a used slot. A record cut short spends a slot, so after many
- * cuts a sector holds fewer than 255 records and `keep` is lower.
+ * After a power cut and a reboot: every record read is genuine (its data, time and
+ * type are those of its seq) and in order; every acknowledged record among the
+ * last `keep` numbers is there; nothing past the last acknowledged one but the one cut
+ * short; and writing goes on without writing over a used slot and without using a
+ * number twice. A record cut short spends a slot (so after many cuts a sector holds
+ * fewer than 255 records and `keep` is lower) and, if it was the newest, a number.
  */
-static void check_after_cut(uint32_t last_acked, uint32_t keep)
+static void check_after_cut(uint32_t last_acked, uint32_t keep, uint32_t max_skip)
 {
     static flashlog_rec_t out[FLASHLOG_MAX_SECTORS * FLASHLOG_SLOTS];
+    static uint8_t found[ACKED_MAX];
     sim.power_lost = false;
     sim.cut_bytes = sim.cut_erases = -1;
     unsigned overwrites = sim.overwrites;
     open_ring();
     int n = flashlog_ring_read(&ring, 0, out, (int)(sizeof out / sizeof out[0]));
     TEST_ASSERT_TRUE(n > 0);
-    uint32_t keep_from = last_acked > keep ? last_acked - keep + 1 : 1;
-    uint32_t expect = keep_from;
+    memset(found, 0, sizeof found);
     for (int i = 0; i < n; i++) {
+        if (i > 0) {
+            TEST_ASSERT_TRUE_MESSAGE(out[i].seq > out[i - 1].seq, "out of order");
+        }
         /* The one record cut short may come back with its content wrong, if its seq got
          * written and its CRC happens to match (1 in 65 536, FW ADR-010); only as the
          * newest. */
         if (out[i].seq == last_acked + 1 && i == n - 1) {
             continue;
         }
+        /* Genuine: written whole by an append, even one cut off just after its last
+         * byte and so never acknowledged. */
+        TEST_ASSERT_TRUE(out[i].seq < ACKED_MAX);
         TEST_ASSERT_EQUAL_UINT32_MESSAGE(out[i].seq, out[i].data, "an invented record");
-        if (i > 0) {
-            TEST_ASSERT_TRUE_MESSAGE(out[i].seq > out[i - 1].seq, "out of order");
-        }
-        if (out[i].seq >= keep_from && out[i].seq <= last_acked) {
-            TEST_ASSERT_EQUAL_UINT32_MESSAGE(expect, out[i].seq, "an acknowledged record lost");
-            expect++;
-        } else if (out[i].seq > keep_from && i > 0) {
-            TEST_ASSERT_EQUAL_UINT32_MESSAGE(out[i - 1].seq + 1, out[i].seq, "a hole");
-        }
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(1000 + out[i].seq, out[i].time, "an invented record");
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(FLASHLOG_TEST, out[i].type, "an invented record");
+        found[out[i].seq] = 1;
     }
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(last_acked + 1, expect, "the newest acknowledged lost");
+    uint32_t keep_from = last_acked > keep ? last_acked - keep + 1 : 1;
+    for (uint32_t s = keep_from; s <= last_acked; s++) {
+        TEST_ASSERT_TRUE_MESSAGE(!acked[s] || found[s], "an acknowledged record lost");
+    }
+    TEST_ASSERT_TRUE_MESSAGE(found[last_acked], "the newest acknowledged lost");
     TEST_ASSERT_TRUE(ring.newest_seq == last_acked || ring.newest_seq == last_acked + 1);
+    TEST_ASSERT_TRUE_MESSAGE(ring.next_seq > ring.newest_seq, "a number used twice");
+    /* a write cut short may skip the number it may have used; an erase cut short, one
+     * per slot of garbage it left (the sector might have been the newest, its header
+     * damaged) */
+    TEST_ASSERT_TRUE_MESSAGE(ring.next_seq - ring.newest_seq <= max_skip, "too many numbers skipped");
+    uint32_t first_new = ring.next_seq;
     append_n(300); /* goes on, across the next sector too */
     TEST_ASSERT_EQUAL_UINT32(overwrites, sim.overwrites);
-    n = flashlog_ring_read(&ring, last_acked, out, (int)(sizeof out / sizeof out[0]));
-    for (int i = 1; i < n; i++) {
-        TEST_ASSERT_EQUAL_UINT32(out[i - 1].seq + 1, out[i].seq);
+    n = flashlog_ring_read(&ring, first_new, out, (int)(sizeof out / sizeof out[0]));
+    TEST_ASSERT_EQUAL(300, n);
+    for (int i = 0; i < n; i++) {
+        TEST_ASSERT_EQUAL_UINT32(first_new + (uint32_t)i, out[i].seq);
     }
 }
 
@@ -387,6 +639,7 @@ static uint32_t append_until_cut(uint32_t max)
             break;
         }
         last = rec.seq;
+        mark_acked(rec.seq);
     }
     return last;
 }
@@ -403,7 +656,7 @@ static void test_a_cut_at_any_byte_of_a_write(void)
         open_ring();
         sim.cut_bytes = cut;
         uint32_t last = append_until_cut(300);
-        check_after_cut(last, ONE_CUT_KEEP);
+        check_after_cut(last, ONE_CUT_KEEP, CUT_WRITE_SKIP);
     }
 }
 
@@ -418,7 +671,7 @@ static void test_a_cut_during_an_erase(void)
             open_ring();
             sim.cut_erases = e;
             uint32_t last = append_until_cut(300);
-            check_after_cut(last, ONE_CUT_KEEP);
+            check_after_cut(last, ONE_CUT_KEEP, CUT_ERASE_SKIP);
         }
     }
 }
@@ -437,7 +690,7 @@ static void test_a_cut_in_the_first_sector_of_an_empty_log(void)
         TEST_ASSERT_TRUE(ring.newest_seq == last || ring.newest_seq == last + 1);
         append_n(3);
         TEST_ASSERT_EQUAL(0, sim.overwrites);
-        check_all();
+        check_gaps(1); /* the slot cut short may have spent a number */
     }
 }
 
@@ -449,7 +702,7 @@ static void test_cuts_one_after_another(void)
         open_ring();
         sim.cut_bytes = (long)(sim_random(&sim) % 64) * 37 + sim_random(&sim) % 16;
         uint32_t last = append_until_cut(200);
-        check_after_cut(last, MANY_CUTS_KEEP);
+        check_after_cut(last, MANY_CUTS_KEEP, CUT_WRITE_SKIP);
     }
 }
 
@@ -470,6 +723,15 @@ int main(void)
     RUN_TEST(test_read_from_a_sequence_number);
     RUN_TEST(test_erase_all_keeps_the_sequence_going);
     RUN_TEST(test_a_sector_without_its_header_is_ignored);
+    RUN_TEST(test_a_damaged_record_loses_only_itself);
+    RUN_TEST(test_damaged_records_one_after_another);
+    RUN_TEST(test_a_damaged_newest_record_is_not_used_again);
+    RUN_TEST(test_a_damaged_first_record_of_the_newest_sector);
+    RUN_TEST(test_a_record_with_the_wrong_number_is_skipped);
+    RUN_TEST(test_a_damaged_header_of_the_newest_sector);
+    RUN_TEST(test_a_damaged_header_of_an_older_sector);
+    RUN_TEST(test_a_partition_of_zeros_reads_as_empty);
+    RUN_TEST(test_an_exactly_full_partition);
     RUN_TEST(test_a_cut_at_any_byte_of_a_write);
     RUN_TEST(test_a_cut_during_an_erase);
     RUN_TEST(test_a_cut_in_the_first_sector_of_an_empty_log);

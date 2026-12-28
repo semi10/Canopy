@@ -30,7 +30,7 @@
 
 | Offset | Size | Field | Meaning |
 |--------|------|-------|---------|
-| 0 | 4 | seq | Sequence number, from 1, never reused |
+| 0 | 4 | seq | Sequence number, from 1, never reused; a gap means records lost (cut short by a power cut, or damaged in flash; FW ADR-010) |
 | 4 | 4 | time | Unix seconds UTC; seconds since boot when *unsynced* is set |
 | 8 | 4 | data | Depends on the type: raw mV (sample), setting and value, calibration point, who acted, reset reason (boot), uptime (time set), correction in seconds (time jump) |
 | 12 | 1 | type | Sample or event kind |

@@ -85,7 +85,7 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `status` | The latest reading and the next ones, the pump, the fault, the daily-limit warning, the check, the automatic runs in the last 24 hours, every reason automatic watering is not ready, and the last calibration result |
 | `log` / `log <n>` | The newest 20 (or n) records of the flash log, decoded: sequence number, time (UTC, or seconds since boot when unsynced), type and data ([ADR-010](DECISIONS.md)) |
 | `log from <seq> [n]` | n records (default 20) from a sequence number on |
-| `log check` | Walk the whole log: holes in the sequence numbers, test records out of step, and a count by type |
+| `log check` | Walk the whole log: holes in the sequence numbers (records lost: cut short by a power cut, or damaged), test records out of step, and a count by type |
 | `log fill <n>` | Tests only: append n test records, to reach a wrap quickly (the log holds 16 320) |
 | `log erase` | Tests only: erase the log; the sequence numbers go on from where they were |
 | `time` | The clock (UTC, to the millisecond) or *Not set*, the uptime, the last reset reason, and whether the clock was kept across it ([ADR-010](DECISIONS.md)) |
