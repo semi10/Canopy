@@ -5,7 +5,7 @@
 #include "app_console.h"
 #include "button.h"
 #include "clock.h"
-#include "canopy_ble.h"
+#include "ble_app.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -70,7 +70,7 @@ void app_main(void)
     ESP_ERROR_CHECK(moisture_init());
     ESP_ERROR_CHECK(app_start()); /* the watering cycle, the readings and the RGB LED */
     ESP_ERROR_CHECK(button_start(app_on_gesture, app_button_swallow));
-    ESP_ERROR_CHECK(canopy_ble_start());
+    ESP_ERROR_CHECK(ble_app_start());
 
     /* Log before the REPL starts: its prompt and the terminal probe
      * (linenoiseProbe, about 0.5 s) would otherwise interleave with this line. */

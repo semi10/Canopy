@@ -24,6 +24,11 @@ cargo build                       # whole workspace
 cargo test                        # unit tests
 cargo run -p canopy-cli -- --help
 cargo run -p canopy-cli -- scan   # find the C6; exit code 1 if none heard (--all lists every device)
+cargo run -p canopy-cli -- pair   # pair (press the C6's button three times first), then show Status
+cargo run -p canopy-cli -- status # what the C6 is doing
+
+# check the Windows-only code from Linux (once: rustup target add x86_64-pc-windows-msvc)
+cargo check -p canopy-cli --target x86_64-pc-windows-msvc
 cargo run -p canopy-app           # tray app (Phase 0: an empty window)
 ```
 In VS Code: Terminal > Run Task: *Host: build*, *Host: test*, *Host: canopy-cli scan* (`.vscode/tasks.json`).
@@ -32,7 +37,7 @@ In VS Code: Terminal > Run Task: *Host: build*, *Host: test*, *Host: canopy-cli 
 | Path | Contents |
 |------|----------|
 | `crates/canopy-proto/` | Protocol layouts from `System/PROTOCOL.md`. Pure Rust, no I/O, unit-tested |
-| `crates/canopy-ble/` | BLE transport (btleplug): scan, connect, characteristics |
+| `crates/canopy-ble/` | BLE transport (btleplug): scan, connect, read; `pairing.rs` pairs through BlueZ or WinRT, which btleplug cannot |
 | `crates/canopy-cli/` | `canopy-cli` test tool |
 | `src-tauri/` | Tauri app (`canopy-app`, binary `Canopy`). `icons/` are placeholders until task 7.1 |
 | `ui/` | Static frontend (plain HTML for now) |

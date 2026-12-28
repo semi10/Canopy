@@ -1,5 +1,6 @@
 /* The app task (see app.h, FW ADR-009). */
 #include "app.h"
+#include "canopy_ble.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -574,7 +575,7 @@ static void handle_button(uint32_t bits)
         }
     }
     if (bits & BIT_BTN_TRIPLE) {
-        ESP_LOGI(TAG, "Triple press: the pairing window comes in Phase 5");
+        canopy_ble_open_window(); /* it logs that it is open */
     }
 }
 

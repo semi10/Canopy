@@ -72,3 +72,9 @@ canopy_test(test_watering_record test_watering_record.c ${FW}/components/waterin
 target_include_directories(test_watering_record PRIVATE ${FW}/components/watering/include
                            ${FW}/components/flashlog/include ${FW}/components/settings/include
                            ${FW}/components/moisture/include ${FW}/components/pump/include)
+
+canopy_test(test_ble_status test_ble_status.c ${FW}/components/ble/ble_status.c)
+target_include_directories(test_ble_status PRIVATE ${FW}/components/ble/include)
+
+canopy_test(test_bond_list test_bond_list.c ${FW}/components/ble/bond_list.c)
+target_include_directories(test_bond_list PRIVATE ${FW}/components/ble/include)

@@ -92,9 +92,12 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `log fail` | Tests only: make the log unavailable, as if it could not be opened; a reboot opens it again |
 | `time` | The clock (UTC, to the millisecond) or *Not set*, the uptime, the last reset reason, and whether the clock was kept across it ([ADR-010](DECISIONS.md)) |
 | `time set <unix>` | Set the clock to Unix seconds UTC (on Linux `date +%s`), as the Host will over BLE: the first set after a power cut writes a *time set* record, a move over 2 s a *time jump* record; a time before 2026 is refused |
+| `ble` | The connections, the pairing window, and the bonds, the most recently connected first |
+| `ble pair` | Open the 1-minute pairing window, as a triple press does |
+| `ble clear yes` | Drop every connection and delete every bond; each device must pair again (System ADR-013) |
 | `restart` | Reboot |
 
-Button: a short press acknowledges the fault, a 2 s hold starts manual watering, and any press while the pump runs stops it at once (System ADR-011). The triple press (pairing window) comes in Phase 5. The watering cycle logs under the tag `watering`, the readings under `app`.
+Button: a short press acknowledges the fault, a 2 s hold starts manual watering, and any press while the pump runs stops it at once (System ADR-011). A triple press opens the 1-minute pairing window. The watering cycle logs under the tag `watering`, the readings under `app`.
 
 After a crash the C6 stores a core dump and reboots; `coredump` on the console confirms it. To decode it, leave the monitor and run `idf.py -p $CANOPY_PORT coredump-info` with the same build (it needs the matching `build/canopy.elf`).
 
@@ -120,7 +123,7 @@ In VS Code: Terminal > Run Task > *FW: PC tests*.
 | `components/watering/` | The automatic watering cycle (System ADR-011, [ADR-009](DECISIONS.md)): `watering.c` is the pure-logic state machine (hourly decision, soak and check, fault, daily-limit warning, rolling 24 h limit, manual runs, what survives a reboot); the app task wires it up in task 3.6 |
 | `components/clock/` | The clock (System ADR-012, [ADR-010](DECISIONS.md)): kept across every reset but a power cut by an anchor in RTC memory; `clock_rule.c` (the time-set rule and the anchor's check) is pure and PC-tested |
 | `components/flashlog/` | The flash log on the `log` partition (System ADR-012, [ADR-010](DECISIONS.md)): `flashlog_record.c` (the 16-byte record and its CRC) and `flashlog_ring.c` (the ring buffer over 64 sectors with a header each) are pure and PC-tested; `flashlog.c` is the partition access with a mutex, so any task may append |
-| `components/ble/` | NimBLE: advertising as "Canopy" (Phase 0); GATT service in Phase 5 |
+| `components/ble/` | NimBLE ([PROTOCOL.md](../System/PROTOCOL.md), System ADR-013): advertising, the pairing window, bonds, dropping unknown devices, the GATT service; `ble_status.c` (the Status message) and `bond_list.c` (which bond to drop) are pure logic. `main/ble_app.c` fills Status and drives the blue LED |
 | `partitions.csv` | Flash layout ([ADR-003](DECISIONS.md)) |
 | `sdkconfig.defaults` | Build configuration; `sdkconfig` is generated and not committed ([ADR-002](DECISIONS.md)) |
 | `dependencies.lock` | Exact component versions, committed |

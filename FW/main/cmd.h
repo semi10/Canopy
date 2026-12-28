@@ -16,3 +16,4 @@ esp_err_t cmd_settings_register(void); /* settings, set, calibrate */
 esp_err_t cmd_water_register(void);    /* water, ack, status (through the app task) */
 esp_err_t cmd_log_register(void);      /* log: read, fill, erase the flash log */
 esp_err_t cmd_time_register(void);     /* time: show and set the clock */
+esp_err_t cmd_ble_register(void);      /* ble: connections, bonds, pairing window */

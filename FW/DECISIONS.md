@@ -266,3 +266,26 @@ A short press (fault acknowledge) therefore acts about 0.4 s after release. Time
 
 **Consequences**: `settings` depends on `flashlog`. The app task's stack is checked again once it writes records. Phase 5 pages records over BLE straight from `flashlog`.
 
+---
+
+## ADR-011: The BLE link in firmware
+
+**Date**: 2026-12-28
+**Status**: Accepted (FW task 5.2)
+
+**Context**: System ADR-013 and PROTOCOL.md fix who may connect and pair. This is how the firmware does it with NimBLE.
+
+**Decision**:
+- **All link state belongs to the NimBLE host task.** Other tasks post events to it (open the window, clear the bonds) and read a copy. `main/ble_app.c` joins BLE to the app: what Status says, and the blue LED. The LED counts only devices encrypted with a stored bond.
+- **The pairing window switches NimBLE's security level** (`ble_hs_cfg.sm_sec_lvl`): 1 refuses every pairing request, 0 allows them. Encrypting with a stored bond is not a pairing request, so it works at both.
+- **One spare bond slot**: NimBLE's store holds 5, the firmware keeps 4. The oldest bond is dropped after the fifth device has paired, so a failed pairing costs no other device its bond.
+- **The order of the bonds** is kept by the firmware in NVS (`ble_bonds`), since NimBLE doesn't store when each last connected. If it is lost, only the order is lost.
+- **Events are taken in any order** (`CONFIG_BT_NIMBLE_DEFER_CONN_EVENTS_UNTIL_CONNECT=n`). With NimBLE's default, a device that lost its side of the bond and paired again at once was refused, even in the window: Linux always hit this.
+- **A known device is asked to encrypt as soon as it connects**, but not during the window, when it may be pairing again.
+- Pure and PC-tested: `ble_status.c` (its example message is also in the Host's tests) and `bond_list.c`.
+
+**Alternatives considered**:
+- **Let NimBLE drop the oldest bond itself**: rejected. It goes by its own order, not by last connection, and does so before the new pairing has succeeded.
+- **Keep the deferred events and retry on the Host**: rejected. Every client would need the workaround.
+
+**Consequences**: Pairing again replaces the old bond when it starts (NimBLE requires it), so a device that fails there must pair again. This can only happen inside the window.
