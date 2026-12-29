@@ -96,7 +96,7 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `ble` | The connections, the pairing window, and the bonds, the most recently connected first |
 | `ble pair` | Open the pairing window (until a device pairs, 1 minute at most), as a triple press does |
 | `ble changed` | Tell every bonded device, now or when it next connects, to look at the characteristics again; for one that kept an old layout |
-| `ble clear yes` | Drop every connection and delete every bond; each device must pair again (System ADR-013) |
+| `ble clear yes` | Drop every connection and delete every bond; each device must forget the C6 on its side (`canopy-cli unpair`, on Linux `bluetoothctl remove`), then pair again (System ADR-013) |
 | `restart` | Reboot |
 
 Button: a short press acknowledges the fault, a 2 s hold starts manual watering, and any press while the pump runs stops it at once (System ADR-011). A triple press opens the pairing window until a device pairs, 1 minute at most. The watering cycle logs under the tag `watering`, the readings under `app`.

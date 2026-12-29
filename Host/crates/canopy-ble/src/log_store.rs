@@ -37,8 +37,9 @@ fn same_log(last: &RawRecord, first: Option<&RawRecord>, newest: Option<u32>) ->
 }
 
 impl LogStore {
-    /// Open the copy, or start an empty one. A record cut short at the end (this computer
-    /// lost power while writing) is removed.
+    /// Open the copy, or start an empty one. What this computer left unfinished at the end
+    /// when it lost power (a record cut short, or space never filled in) is removed, and
+    /// fetched again. A file that doesn't start with a record is not a log: left alone.
     pub fn open(path: &Path) -> Result<Self> {
         let mut file = OpenOptions::new()
             .read(true)
@@ -47,16 +48,23 @@ impl LogStore {
             .truncate(false)
             .open(path)?;
         let len = file.metadata()?.len();
-        let whole = len - len % RECORD_LEN as u64;
-        let mut last = None;
-        if whole > 0 {
+        let mut read = |at: u64| -> Result<Option<RawRecord>> {
             let mut r = [0; RECORD_LEN];
-            file.seek(SeekFrom::Start(whole - RECORD_LEN as u64))?;
+            file.seek(SeekFrom::Start(at))?;
             file.read_exact(&mut r)?;
-            if Record::decode(&r).is_none() {
-                return Err(Error::LogFile(path.to_owned()));
+            Ok(Record::decode(&r).map(|_| r))
+        };
+        let mut whole = len - len % RECORD_LEN as u64;
+        if whole > 0 && read(0)?.is_none() {
+            return Err(Error::LogFile(path.to_owned()));
+        }
+        let mut last = None;
+        while whole > 0 {
+            last = read(whole - RECORD_LEN as u64)?;
+            if last.is_some() {
+                break;
             }
-            last = Some(r);
+            whole -= RECORD_LEN as u64;
         }
         if whole != len {
             file.set_len(whole)?;
@@ -188,6 +196,17 @@ mod tests {
         s.append(&[A]).unwrap();
         assert_eq!(s.set_aside().unwrap(), dir.join("log.2.bin"));
         assert_eq!(std::fs::metadata(dir.join("log.1.bin")).unwrap().len(), 48);
+
+        let mut unfilled = A.to_vec();
+        unfilled.extend([0; 40]);
+        std::fs::write(&path, &unfilled).unwrap(); // power lost before the data was written
+        let s = LogStore::open(&path).unwrap();
+        assert_eq!(s.last_seq(), 7);
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 16);
+        drop(s);
+
+        std::fs::write(&path, &A[..9]).unwrap(); // the very first record cut short
+        assert_eq!(LogStore::open(&path).unwrap().last_seq(), 0);
 
         std::fs::write(&path, [0u8; 32]).unwrap(); // not a log: leave it alone
         assert!(LogStore::open(&path).is_err());

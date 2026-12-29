@@ -21,6 +21,9 @@ const RESULT_TIMEOUT: Duration = Duration::from_secs(20);
 /// The C6 sends log messages without a pause.
 const LOG_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How often a quiet connection is checked.
+const ALIVE_CHECK: Duration = Duration::from_secs(5);
+
 /// How long the system may take to notice that the C6's characteristics changed.
 const LAYOUT_TIMEOUT: Duration = Duration::from_secs(8);
 const LAYOUT_RETRY: Duration = Duration::from_secs(1);
@@ -91,11 +94,19 @@ impl Session {
         })
     }
 
-    /// The next thing the C6 sends, or `None` at the deadline.
+    /// The next thing the C6 sends, or `None` at the deadline. [`Error::Closed`] within some
+    /// seconds of the connection's end: btleplug's stream just goes quiet then.
     pub async fn next(&mut self, until: Instant) -> Result<Option<Event>> {
         loop {
-            let Ok(n) = timeout_at(until, self.incoming.next()).await else {
-                return Ok(None);
+            let check = until.min(Instant::now() + ALIVE_CHECK);
+            let Ok(n) = timeout_at(check, self.incoming.next()).await else {
+                if !self.peripheral.is_connected().await? {
+                    return Err(Error::Closed);
+                }
+                if check == until {
+                    return Ok(None);
+                }
+                continue;
             };
             let Some(event) = decode(n.ok_or(Error::Closed)?) else {
                 continue;

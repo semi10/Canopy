@@ -102,6 +102,7 @@ static struct {
 } s_log_to[CANOPY_BLE_MAX_CONNS]; /* the clients that may be sent the log, under s_info_mux */
 
 static int on_gap(struct ble_gap_event *ev, void *arg);
+static void advertise(void);
 
 /* ---- helpers ---- */
 
@@ -378,6 +379,9 @@ static void on_update(struct ble_npl_event *ev)
             send_owed(&s_link[i]);
         }
     }
+    /* Nothing else starts advertising again if a start failed, and the C6 would stay
+     * out of reach until a restart. This runs at least once a minute. */
+    advertise();
 }
 
 static void on_results(struct ble_npl_event *ev)
@@ -509,8 +513,8 @@ static const struct ble_gatt_svc_def SERVICES[] = {
 
 static void advertise(void)
 {
-    if (ble_gap_adv_active()) {
-        return;
+    if (!ble_hs_synced() || ble_gap_adv_active()) {
+        return; /* on_sync starts it */
     }
     int free_links = 0;
     for (int i = 0; i < CANOPY_BLE_MAX_CONNS; i++) {
