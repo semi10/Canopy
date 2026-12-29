@@ -65,6 +65,7 @@ static int cmd_settings(int argc, char **argv)
     }
     if (argc == 2 && strcmp(argv[1], "ack") == 0) {
         esp_err_t err = settings_clear_reset_flag();
+        app_refresh();
         printf("%s\n", err == ESP_OK ? "Settings reset flag cleared" : esp_err_to_name(err));
         return err == ESP_OK ? 0 : 1;
     }
@@ -107,8 +108,8 @@ static int cmd_calibrate(int argc, char **argv)
         app_status(&st);
         uint32_t done = st.cal_done;
         char msg[128];
-        esp_err_t err = app_calibrate(dry, msg, sizeof msg); /* a job in the app task (FW ADR-009) */
-        if (err != ESP_OK) {
+        /* a job in the app task (FW ADR-009) */
+        if (app_calibrate(dry, msg, sizeof msg) != BLE_CODE_OK) {
             printf("%s\n", msg);
             return 1;
         }
@@ -123,7 +124,7 @@ static int cmd_calibrate(int argc, char **argv)
             return 1;
         }
         printf("%s\n", st.cal_result);
-        return st.cal_ok ? 0 : 1;
+        return st.cal_code == BLE_CODE_OK ? 0 : 1;
     }
     printf("usage:\n"
            "  calibrate dry   the pot's soil when truly dry: stored as 0 %%\n"

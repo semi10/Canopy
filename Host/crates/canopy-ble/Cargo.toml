@@ -13,3 +13,9 @@ btleplug.workspace = true
 tokio.workspace = true
 futures.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bluez-async.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows.workspace = true

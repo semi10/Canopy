@@ -53,3 +53,20 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 - GitHub Free accounts without a payment method have sometimes reported "Usage blocked". If that happens: make the repo public or fall back to building on the Windows PC.
 - Plain `cargo build` gives a dev build of the app. Release builds need `--features canopy-app/custom-protocol` (or the Tauri CLI).
 - Tray behaviour still has to be checked by hand on Windows (CLAUDE.md).
+
+---
+
+## ADR-003: Our own pairing code beside btleplug
+
+**Date**: 2026-12-28
+**Status**: Accepted (Host task 5.3; tested on Windows 11)
+
+**Context**: `btleplug` 0.13.6 scans, connects, reads and writes, but has no pairing on any system.
+
+**Decision**: `canopy-ble/src/pairing.rs` pairs through BlueZ (`bluez-async`) on Linux and WinRT custom pairing (`windows`) on Windows. Both crates are the versions `btleplug` already uses. `btleplug` does everything else, except the search on Linux, which asks BlueZ for an LE-only scan: `btleplug`'s takes turns with a Classic Bluetooth scan, and finding the C6 took 10-17 s at times. Opening a connection is tried up to 3 times, as it sometimes fails just after a scan.
+
+**Alternatives considered**:
+- **Pair in the system's Bluetooth settings**: rejected as the only way. The app could not guide the user through it. It stays possible.
+- **WinRT directly for everything**: rejected for now. It would not run on Linux, where development happens.
+
+**Consequences**: The Windows code compiles from Linux (`cargo check --target x86_64-pc-windows-msvc`) but runs only on Windows. When the C6 refuses to pair, Windows reports only status 19 (failed), so the Host can't tell a closed window from another failure and asks the user to check the blue LED.

@@ -120,6 +120,57 @@ settings_err_t settings_try_set(settings_t *s, setting_id_t id, uint16_t value, 
     return err;
 }
 
+settings_err_t settings_check_change(const settings_t *cur, const settings_t *want, uint32_t mask,
+                                     settings_t *next, setting_id_t *bad)
+{
+    *next = *cur;
+    for (int i = 0; i < SETTING_COUNT; i++) {
+        if (mask & (1u << i)) {
+            next->v[i] = want->v[i];
+        }
+    }
+    return settings_check(next, bad);
+}
+
+int settings_change_order(const settings_t *cur, const settings_t *next,
+                          setting_id_t order[SETTING_COUNT])
+{
+    /* A smaller amount fits the old flow rate, and the old amount fits a flow rate that
+     * allows a larger one. */
+    bool amount_first = next->v[SETTING_AMOUNT_ML] <= cur->v[SETTING_AMOUNT_ML];
+    bool on = next->v[SETTING_AUTO_ON] != 0;
+    const setting_id_t all[] = {
+        on ? SETTING_CRIT_PCT : SETTING_AUTO_ON,
+        on ? SETTING_SOAK_MIN : SETTING_CRIT_PCT,
+        on ? SETTING_PER_DAY : SETTING_SOAK_MIN,
+        amount_first ? SETTING_AMOUNT_ML : SETTING_FLOW_DML,
+        amount_first ? SETTING_FLOW_DML : SETTING_AMOUNT_ML,
+        on ? SETTING_AUTO_ON : SETTING_PER_DAY,
+    };
+    int n = 0;
+    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) {
+        if (cur->v[all[i]] != next->v[all[i]]) {
+            order[n++] = all[i];
+        }
+    }
+    return n;
+}
+
+uint16_t settings_limit(const settings_t *refused, settings_err_t err, setting_id_t bad)
+{
+    const setting_info_t *in = setting_info(bad);
+    switch (err) {
+    case SETTINGS_ERR_RANGE:
+        return !in ? 0 : refused->v[bad] < in->min ? in->min : in->max;
+    case SETTINGS_ERR_TOO_LONG:
+        return settings_max_amount_ml(refused->v[SETTING_FLOW_DML]);
+    case SETTINGS_ERR_CAL_ORDER:
+        return MOISTURE_CAL_MIN_SPAN_MV;
+    default:
+        return 0;
+    }
+}
+
 uint32_t settings_sanitize(settings_t *s)
 {
     uint32_t reset = 0;

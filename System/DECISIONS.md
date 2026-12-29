@@ -61,7 +61,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 ## ADR-004: Link: Bluetooth LE GATT, bonding with a button-opened pairing window
 
 **Date**: 2026-12-19
-**Status**: Accepted
+**Status**: Accepted; ADR-013 says how unknown devices are kept out and how bonds are managed
 
 **Context**: The ESP32-C6 has no Bluetooth Classic. In an office, anyone with a BLE app could otherwise run the pump or change the AC. No Wi-Fi is used.
 
@@ -90,7 +90,7 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 ## ADR-006: Log and calibration: raw readings in flash, % computed by the C6
 
 **Date**: 2026-12-19
-**Status**: Accepted
+**Status**: Accepted, amended by ADR-013 (2026-12-28): raw mV also goes over BLE, and each log sample stores its %
 
 **Decision**: The append-only flash log stores raw readings (the sensor voltage before conversion to %; calibrated millivolts per FW ADR-006) plus calibration-change events. The C6 converts raw to % using the calibration active when each record was made, and sends **only %** over BLE. Two-point linear calibration (dry = 0 %, wet = 100 %). Raw values are visible only on the USB debug console.
 
@@ -292,6 +292,42 @@ Format: lightweight ADR. Each entry answers **what was decided, why, and what wa
 - **A battery-backed RTC module**: out of scope; the hardware has none (OVERVIEW).
 
 **Consequences**: ADR-011 is amended: stored runs count from boot only when the clock is unset, which is after a power cut. The Host log viewer (Host task 7.6) dates records as above and shows undated blocks. PROTOCOL.md v1 (Phase 5) carries the record layout, the log paging, the *log unavailable* flag and the reformat command. The Host sends a time set on a whole second, since the time goes in whole seconds.
+
+---
+
+## ADR-013: Bluetooth access, results and log transfer
+
+**Date**: 2026-12-28
+**Status**: Accepted (Phase 5 brainstorm; the six main points are Semion's calls), amended the same day (FW task 5.2: the window closes after one pairing)
+
+**Context**: ADR-004 and ADR-005 chose a bonded GATT link with plain byte layouts. Phase 5 writes PROTOCOL.md v1, which left open what the C6 sends as moisture, how bonds are managed, how unknown devices are kept out, how a command is answered and how the log is transferred.
+
+**Decision**:
+- **Moisture goes over BLE as % and as raw mV**, in Status and in log samples (amends ADR-006). The C6 still converts, so no client needs calibration logic. The Host shows % and gives the mV only as a detail.
+- **Each log sample also stores its % when it is written**: *data* holds the mV in bytes 0-1, the % in byte 2, and in byte 3 whether that % is valid. A record is therefore the same 16 bytes in flash and over BLE. Samples written before this change have 0 in byte 3 and read as "no %".
+- **Bonds**: the C6 keeps up to 4. Pairing a fifth device drops the bond that connected least recently, never one that is connected. A USB console command clears them all; the Host does not manage bonds.
+- **Unknown devices**: any device can open a connection, but nothing can be read, written or subscribed to until the link is encrypted with a stored bond. Outside the pairing window, a connection not encrypted within 5 s is dropped. During the window a device has until the window closes to finish pairing.
+- **One pairing per triple press** (FW task 5.2, Semion's call): the window closes as soon as a device has paired, or after 1 minute. The blue LED then goes from blinking to steady on, which shows that it worked, and nobody else can pair in the time left. A bonded device that only reconnects doesn't close it. *Alternative considered: keep the full minute; rejected, the LED kept blinking after a success.*
+- **Command results**: every command and settings change carries a number chosen by the client. The C6 answers that client only, with the number, OK or a reason code, and the limit involved if there is one. The Host words the reasons; the codes are listed in PROTOCOL.md. For a job that takes time (a calibration) OK means it started, and its result arrives in Status.
+- **Log transfer**: a client asks for records from a sequence number on, and the C6 sends them in batches sized to the connection. The Host keeps its own copy: on each connect it fetches only the records it lacks and appends them. A log that starts again is kept apart (ADR-012).
+- **Order of work**: PROTOCOL.md v1, then pairing with a minimal Status, tested from Windows before anything else is built on it. One PR for the phase.
+
+**Reasoning**:
+- Until the dry point is set there is no valid %, so % alone would hide the drying pot during the very days it needs watching for the dry-pot test (System Phase 8).
+- Storing the % avoids searching back for the calibration that applied to an old sample, whose record may already have been overwritten. The raw mV stays in flash, so ADR-006's reason for it holds.
+- Requiring encryption protects every value whatever address a device uses. A stranger can hold one of the two connections for up to 5 s at a time, but learns and controls nothing.
+- Codes let the Host react to a reason and word it for its user.
+- Pairing from Windows is the biggest unknown (`btleplug` has limited pairing control, ADR-002).
+
+**Alternatives considered**:
+- **% only over BLE** (ADR-006 as it was): rejected, the drying curve could only be read over USB.
+- **The Host lists and removes bonds**: rejected, more protocol and UI, and any bonded device could remove another. **Refuse a fifth device**: rejected, a replaced PC could need a USB cable first.
+- **Block unknown addresses at the radio**, alone or as well: rejected. Phones change their address, so a failure to recognise one would lock out a bonded phone.
+- **Results as text**: rejected, longer messages and wording fixed in the firmware. **As a Bluetooth write error**: rejected, no room for details, and the Windows library may not pass it on.
+- **Fetch the log only when it is viewed**: rejected, slow to open, empty while disconnected, and overwritten records are lost.
+- **Test Windows last**: rejected, a pairing problem would show up after everything was built on it.
+
+**Consequences**: A lost phone stays bonded until it is replaced or the bonds are cleared over USB. The firmware needs its own record of when each bond last connected.
 
 ---
 

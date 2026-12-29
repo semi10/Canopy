@@ -80,6 +80,7 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `set <key> <value>` | Change a setting, stored at once; refused with the reason if it breaks a range or a limit. `flow_dml` is in 0.1 ml/s; 0 unsets `amount_ml` and the calibration points |
 | `calibrate dry\|wet` | Store the sensor's reading now as 0 % (dry) or 100 % (wet): 10 readings 1 s apart (about 10 s, a job in the app task), refused if they spread more than 20 mV, if the pump runs or starts, or if dry is not 100 mV above wet |
 | `water` / `water stop` | Manual watering with the set amount (refused while the pump runs or with no amount set); stop any run now, manual or automatic (System ADR-011) |
+| `water flow` | Flow calibration (System ADR-007): run the pump for 10 s; the ml measured is `flow_dml`. No daily count, no check, no log record |
 | `water hourly` | Debug: take the hourly reading and the watering decision now (the hourly schedule from boot stays), to test automatic watering without waiting an hour |
 | `ack` | Acknowledge the fault, like a short press |
 | `status` | The latest reading and the next ones, the pump, the fault, the daily-limit warning, the check, the automatic runs in the last 24 hours, every reason automatic watering is not ready, and the last calibration result |
@@ -92,14 +93,18 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `log fail` | Tests only: make the log unavailable, as if it could not be opened; a reboot opens it again |
 | `time` | The clock (UTC, to the millisecond) or *Not set*, the uptime, the last reset reason, and whether the clock was kept across it ([ADR-010](DECISIONS.md)) |
 | `time set <unix>` | Set the clock to Unix seconds UTC (on Linux `date +%s`), as the Host will over BLE: the first set after a power cut writes a *time set* record, a move over 2 s a *time jump* record; a time before 2026 is refused |
+| `ble` | The connections, the pairing window, and the bonds, the most recently connected first |
+| `ble pair` | Open the pairing window (until a device pairs, 1 minute at most), as a triple press does |
+| `ble changed` | Tell every bonded device, now or when it next connects, to look at the characteristics again; for one that kept an old layout |
+| `ble clear yes` | Drop every connection and delete every bond; each device must forget the C6 on its side (`canopy-cli unpair`, on Linux `bluetoothctl remove`), then pair again (System ADR-013) |
 | `restart` | Reboot |
 
-Button: a short press acknowledges the fault, a 2 s hold starts manual watering, and any press while the pump runs stops it at once (System ADR-011). The triple press (pairing window) comes in Phase 5. The watering cycle logs under the tag `watering`, the readings under `app`.
+Button: a short press acknowledges the fault, a 2 s hold starts manual watering, and any press while the pump runs stops it at once (System ADR-011). A triple press opens the pairing window until a device pairs, 1 minute at most. The watering cycle logs under the tag `watering`, the readings under `app`.
 
 After a crash the C6 stores a core dump and reboots; `coredump` on the console confirms it. To decode it, leave the monitor and run `idf.py -p $CANOPY_PORT coredump-info` with the same build (it needs the matching `build/canopy.elf`).
 
 ## PC unit tests
-The pure-logic modules (button gestures, LED gradient, IR codec, moisture filter and calibration, settings rules, the watering cycle, the log record and ring buffer on a simulated NOR flash, the clock's time-set rule and anchor) are tested on the PC with Unity from the ESP-IDF tree ([ADR-005](DECISIONS.md)). Needs only `cmake`, `ninja` and `gcc`; ESP-IDF does not have to be activated.
+The pure-logic modules (button gestures, LED gradient, IR codec, moisture filter and calibration, settings rules, the watering cycle, the log record and ring buffer on a simulated NOR flash, the clock's time-set rule and anchor, the BLE messages and the bond list) are tested on the PC with Unity from the ESP-IDF tree ([ADR-005](DECISIONS.md)). Needs only `cmake`, `ninja` and `gcc`; ESP-IDF does not have to be activated.
 ```sh
 FW/test/host/run      # builds with -Werror and sanitizers, runs ctest
 ```
@@ -120,7 +125,7 @@ In VS Code: Terminal > Run Task > *FW: PC tests*.
 | `components/watering/` | The automatic watering cycle (System ADR-011, [ADR-009](DECISIONS.md)): `watering.c` is the pure-logic state machine (hourly decision, soak and check, fault, daily-limit warning, rolling 24 h limit, manual runs, what survives a reboot); the app task wires it up in task 3.6 |
 | `components/clock/` | The clock (System ADR-012, [ADR-010](DECISIONS.md)): kept across every reset but a power cut by an anchor in RTC memory; `clock_rule.c` (the time-set rule and the anchor's check) is pure and PC-tested |
 | `components/flashlog/` | The flash log on the `log` partition (System ADR-012, [ADR-010](DECISIONS.md)): `flashlog_record.c` (the 16-byte record and its CRC) and `flashlog_ring.c` (the ring buffer over 64 sectors with a header each) are pure and PC-tested; `flashlog.c` is the partition access with a mutex, so any task may append |
-| `components/ble/` | NimBLE: advertising as "Canopy" (Phase 0); GATT service in Phase 5 |
+| `components/ble/` | NimBLE ([PROTOCOL.md](../System/PROTOCOL.md), System ADR-013): advertising, the pairing window, bonds, dropping unknown devices, the GATT service and its notifications; `ble_status.c`, `ble_command.c` and `ble_log.c` (the messages), `ble_codes.h` (the result codes) and `bond_list.c` (which bond to drop) are pure logic. `main/ble_app.c` fills Status and Settings, carries out the commands ([ADR-012](DECISIONS.md)) and drives the blue LED; `main/log_transfer.c` sends the log ([ADR-013](DECISIONS.md)) |
 | `partitions.csv` | Flash layout ([ADR-003](DECISIONS.md)) |
 | `sdkconfig.defaults` | Build configuration; `sdkconfig` is generated and not committed ([ADR-002](DECISIONS.md)) |
 | `dependencies.lock` | Exact component versions, committed |

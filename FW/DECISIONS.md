@@ -187,7 +187,7 @@ A short press (fault acknowledge) therefore acts about 0.4 s after release. Time
 **Alternatives considered**:
 - **One struct as a blob with a version and CRC**: rejected. Every layout change needs migration code or loses everything, calibration included, and one CRC failure loses all settings. Its one advantage, all values changing together, is not needed: the settings are independent apart from amount and flow rate, which are checked before writing, and the pump module's 75 s cap holds regardless.
 
-**Consequences**: A power cut between two key writes can leave some old values, each still valid on its own, but the pair may break a rule between them (amount ÷ flow rate above 75 s, or the calibration order). The boot check then unsets the amount, or both calibration points, and logs it (Phase 2 review). Writing the keys of a change in an order where every step passes the rules avoids this (task 5.3).
+**Consequences**: A power cut between two key writes can leave some old values, each still valid on its own, but the pair may break a rule between them (amount ÷ flow rate above 75 s, or the calibration order). The boot check then unsets the amount, or both calibration points, and logs it (Phase 2 review). A change from the Host writes its keys in an order where every step passes the rules, which avoids this (ADR-012).
 
 ---
 
@@ -266,3 +266,76 @@ A short press (fault acknowledge) therefore acts about 0.4 s after release. Time
 
 **Consequences**: `settings` depends on `flashlog`. The app task's stack is checked again once it writes records. Phase 5 pages records over BLE straight from `flashlog`.
 
+---
+
+## ADR-011: The BLE link in firmware
+
+**Date**: 2026-12-28
+**Status**: Accepted (FW task 5.2)
+
+**Context**: System ADR-013 and PROTOCOL.md fix who may connect and pair. This is how the firmware does it with NimBLE.
+
+**Decision**:
+- **All link state belongs to the NimBLE host task.** Other tasks post events to it (open the window, clear the bonds) and read a copy. `main/ble_app.c` joins BLE to the app: what Status says, and the blue LED. The LED counts only devices encrypted with a stored bond.
+- **The pairing window switches NimBLE's security level** (`ble_hs_cfg.sm_sec_lvl`): 1 refuses every pairing request, 0 allows them. Encrypting with a stored bond is not a pairing request, so it works at both.
+- **One spare bond slot**: NimBLE's store holds 5, the firmware keeps 4. The oldest bond is dropped after the fifth device has paired, so a failed pairing costs no other device its bond.
+- **The order of the bonds** is kept by the firmware in NVS (`ble_bonds`), since NimBLE doesn't store when each last connected. If it is lost, only the order is lost.
+- **Events are taken in any order** (`CONFIG_BT_NIMBLE_DEFER_CONN_EVENTS_UNTIL_CONNECT=n`). With NimBLE's default, a device that lost its side of the bond and paired again at once was refused, even in the window: Linux always hit this.
+- **The window closes at the first new pairing** (System ADR-013): a device encrypted with a bond that is not on the firmware's bond list has just paired. NimBLE's own pairing-complete event can't be used, as it also comes when a bonded device reconnects.
+- **A known device is asked to encrypt as soon as it connects**, but not during the window, when it may be pairing again.
+- Pure and PC-tested: `ble_status.c` (its example message is also in the Host's tests) and `bond_list.c`.
+
+**Alternatives considered**:
+- **Let NimBLE drop the oldest bond itself**: rejected. It goes by its own order, not by last connection, and does so before the new pairing has succeeded.
+- **Keep the deferred events and retry on the Host**: rejected. Every client would need the workaround.
+
+**Consequences**: Pairing again replaces the old bond when it starts (NimBLE requires it), so a device that fails there must pair again. This can only happen inside the window.
+
+---
+
+## ADR-012: BLE commands and notifications
+
+**Date**: 2026-12-28
+**Status**: Accepted (FW task 5.3)
+
+**Context**: PROTOCOL.md v1 has numbered commands answered with a code, and Status and Settings notified on every change, whoever made it.
+
+**Decision**:
+- **Commands run in a task of their own** (`ble_cmd`, `main/ble_app.c`), one at a time, up to 4 waiting; one more is answered *busy*. The NimBLE host task only queues them. Most go on to the app task (ADR-009), as the console's do. A stop command can wait behind a log reformat for a few seconds; the button and the pump's own limits do not.
+- **The codes of PROTOCOL.md are the firmware's reason codes** (`ble_codes.h`): the app task returns them to the console and to BLE alike, so there is no second list to keep in step.
+- **One hook for changes**: the app task calls `canopy_ble_update()` whenever it publishes its status. The host task then compares Status and Settings with what it last sent, and notifies only a real change (`ble_status_same()`). Code that changes something outside the app task calls `app_refresh()` or `app_settings_changed()`.
+- **Subscriptions last for one connection.** NimBLE stores them with the bond and restores them on reconnecting. A client that then subscribes changes nothing, so NimBLE reports nothing and the first Status would not be sent. The firmware deletes the stored ones to its own characteristics when the link becomes encrypted, before NimBLE restores them. The standard *Service Changed* subscription stays.
+- **The first Status and Settings go out after NimBLE has confirmed the subscription**, not from inside its callback: BlueZ drops what arrives before the confirmation (found on the board).
+- **The layout number** (`GATT_LAYOUT`) goes up whenever a characteristic is added, removed or moved. At the first boot after that, the C6 tells bonded clients to look at its characteristics again. NimBLE keeps in NVS who is still to be told, but the range of handles that changed only in RAM, so the firmware sets that range at every start. Without this, a client that connected after another restart was told that nothing changed: Windows confirmed the message and kept using the 5.2 layout (found in the 5.3 Windows test).
+- **An empty service closes the list.** NimBLE reports the last service as ending at handle 0xFFFF, whatever it holds. BlueZ then sees the same range after a characteristic was added, takes the service as unchanged and keeps its old list (found on the board when the Log characteristic was added). With the empty service `d38200ff` after it, our service shows its real end.
+- **Looking again takes a client some seconds**, so the Host stays connected and tries again for up to 8 s when a characteristic is missing. `ble changed` on the console tells every bonded device again.
+- **A change of several settings** is checked as a whole, then its keys are written in an order where every step passes the rules, automatic watering off first and on last. If the flash fails halfway, the keys already written are put back.
+
+**Alternatives considered**:
+- **Run commands in the host task**: rejected. It would wait for the app task and for flash erases, holding up every connection.
+- **Each module notifies its own changes**: rejected. More calls to forget, and every module would depend on BLE.
+- **Send the first Status on reconnecting instead of on subscribing**: rejected. It can arrive before the client listens.
+
+---
+
+## ADR-013: Log transfer in firmware
+
+**Date**: 2026-12-28
+**Status**: Accepted (FW task 5.4)
+
+**Context**: A client can ask for the whole log, about 16 000 records, while Status, Settings and command answers must keep arriving, for it and for a second client.
+
+**Decision**:
+- **A task of its own** (`ble_log`, `main/log_transfer.c`) reads the flash and sends the batches, at a lower priority than the commands. The NimBLE host task only hands it the requests.
+- **One transfer per client, a batch each in turn**, so a long fetch by one doesn't hold up the other.
+- **Half of NimBLE's message buffers are kept free.** When a batch would go below that, the task waits 10 ms and tries again, so notifications and answers always find a buffer.
+- **`ble_log.c` is pure and PC-tested**; its example messages and record are also in the Host's tests.
+- **The % is worked out when a sample is written** (System ADR-013), in the app task, which has the reading and the calibration at hand.
+
+**Alternatives considered**:
+- **Send from the command task**: rejected. A stop command would wait for the whole transfer.
+- **Send from the NimBLE host task**: rejected. Flash reads would hold up both connections.
+
+**Consequences**: `GATT_LAYOUT` is 4: 3 added the Log characteristic, 4 the empty closing service.
+
+---

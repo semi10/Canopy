@@ -147,6 +147,80 @@ static void test_sanitize_loaded_values(void)
     TEST_ASSERT_EQUAL_HEX32(0, settings_sanitize(&s)); /* nothing to fix */
 }
 
+/* From cur to next, one key at a time: every step must pass the rules. */
+static int steps(const settings_t *cur, const settings_t *next, setting_id_t *order)
+{
+    int n = settings_change_order(cur, next, order);
+    settings_t at = *cur;
+    for (int i = 0; i < n; i++) {
+        at.v[order[i]] = next->v[order[i]];
+        TEST_ASSERT_EQUAL(SETTINGS_OK, settings_check(&at, NULL));
+    }
+    TEST_ASSERT_EQUAL_UINT16_ARRAY(next->v, at.v, SETTING_COUNT);
+    return n;
+}
+
+static void test_change_is_checked_as_a_whole(void)
+{
+    defaults();
+    settings_t want = {0}, next;
+    setting_id_t bad;
+    const uint32_t both = 1u << SETTING_AMOUNT_ML | 1u << SETTING_FLOW_DML;
+    s.v[SETTING_AMOUNT_ML] = 100;
+    s.v[SETTING_FLOW_DML] = 20;
+    want.v[SETTING_AMOUNT_ML] = 500; /* only fits together with the new flow rate */
+    want.v[SETTING_FLOW_DML] = 100;
+    TEST_ASSERT_EQUAL(SETTINGS_ERR_TOO_LONG,
+                      settings_check_change(&s, &want, 1u << SETTING_AMOUNT_ML, &next, &bad));
+    TEST_ASSERT_EQUAL(SETTING_AMOUNT_ML, bad);
+    TEST_ASSERT_EQUAL(150, settings_limit(&next, SETTINGS_ERR_TOO_LONG, bad));
+    TEST_ASSERT_EQUAL(SETTINGS_OK, settings_check_change(&s, &want, both, &next, &bad));
+    TEST_ASSERT_EQUAL(55, next.v[SETTING_CRIT_PCT]); /* not in the mask: kept */
+    setting_id_t order[SETTING_COUNT];
+    TEST_ASSERT_EQUAL(2, steps(&s, &next, order));
+    TEST_ASSERT_EQUAL(2, steps(&next, &s, order)); /* and back */
+    TEST_ASSERT_EQUAL(0, steps(&s, &s, order));
+}
+
+static void test_every_amount_and_flow_change_has_safe_steps(void)
+{
+    static const uint16_t ml[] = {0, 1, 75, 76, 375, 500}, dml[] = {10, 11, 50, 67, 100, 500};
+    setting_id_t order[SETTING_COUNT];
+    for (int i = 0; i < 36 * 36; i++) {
+        settings_t a, b;
+        settings_defaults(&a);
+        b = a;
+        a.v[SETTING_AMOUNT_ML] = ml[i % 6];
+        a.v[SETTING_FLOW_DML] = dml[i / 6 % 6];
+        b.v[SETTING_AMOUNT_ML] = ml[i / 36 % 6];
+        b.v[SETTING_FLOW_DML] = dml[i / 216];
+        if (settings_check(&a, NULL) == SETTINGS_OK && settings_check(&b, NULL) == SETTINGS_OK) {
+            steps(&a, &b, order);
+        }
+    }
+}
+
+static void test_automatic_watering_goes_off_first_and_on_last(void)
+{
+    defaults();
+    settings_t next = {.v = {1, 40, 200, 90, 20, 2, 0, 0}};
+    setting_id_t order[SETTING_COUNT];
+    TEST_ASSERT_EQUAL(6, steps(&s, &next, order));
+    TEST_ASSERT_EQUAL(SETTING_AUTO_ON, order[5]);
+    TEST_ASSERT_EQUAL(6, steps(&next, &s, order));
+    TEST_ASSERT_EQUAL(SETTING_AUTO_ON, order[0]);
+}
+
+static void test_limits(void)
+{
+    defaults();
+    s.v[SETTING_CRIT_PCT] = 3;
+    TEST_ASSERT_EQUAL(5, settings_limit(&s, SETTINGS_ERR_RANGE, SETTING_CRIT_PCT));
+    s.v[SETTING_CRIT_PCT] = 96;
+    TEST_ASSERT_EQUAL(95, settings_limit(&s, SETTINGS_ERR_RANGE, SETTING_CRIT_PCT));
+    TEST_ASSERT_EQUAL(100, settings_limit(&s, SETTINGS_ERR_CAL_ORDER, SETTING_CAL_DRY_MV));
+}
+
 static void test_explanations(void)
 {
     char buf[120];
@@ -180,6 +254,10 @@ int main(void)
     RUN_TEST(test_max_amount);
     RUN_TEST(test_calibration_order);
     RUN_TEST(test_sanitize_loaded_values);
+    RUN_TEST(test_change_is_checked_as_a_whole);
+    RUN_TEST(test_every_amount_and_flow_change_has_safe_steps);
+    RUN_TEST(test_automatic_watering_goes_off_first_and_on_last);
+    RUN_TEST(test_limits);
     RUN_TEST(test_explanations);
     return UNITY_END();
 }

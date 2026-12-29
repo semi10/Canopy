@@ -13,10 +13,10 @@
 
 static const char *TAG = "cmd_water";
 
-static int reply(esp_err_t err, const char *msg)
+static int reply(ble_code_t code, const char *msg)
 {
     printf("%s\n", msg);
-    return err == ESP_OK ? 0 : 1;
+    return code == BLE_CODE_OK ? 0 : 1;
 }
 
 static int cmd_water(int argc, char **argv)
@@ -28,6 +28,9 @@ static int cmd_water(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "stop") == 0) {
         return reply(app_water_stop(WATERING_BY_CONSOLE, msg, sizeof msg), msg);
     }
+    if (argc == 2 && strcmp(argv[1], "flow") == 0) {
+        return reply(app_flow_run(msg, sizeof msg), msg);
+    }
     if (argc == 2 && strcmp(argv[1], "hourly") == 0) {
         app_debug_hourly_now();
         printf("Hourly reading and watering decision requested (debug; the schedule stays)\n");
@@ -36,6 +39,7 @@ static int cmd_water(int argc, char **argv)
     printf("usage:\n"
            "  water         manual watering: the set amount (`settings`)\n"
            "  water stop    stop any run now, manual or automatic\n"
+           "  water flow    flow calibration: run the pump for 10 s; ml measured = flow_dml\n"
            "  water hourly  debug: take the hourly reading and decision now\n");
     return 1;
 }
@@ -148,7 +152,7 @@ esp_err_t cmd_water_register(void)
 {
     static const esp_console_cmd_t cmds[] = {
         {.command = "water", .help = "Manual watering with the set amount; `water stop` stops any run",
-         .hint = "[stop | hourly]", .func = cmd_water},
+         .hint = "[stop | flow | hourly]", .func = cmd_water},
         {.command = "ack", .help = "Acknowledge the fault", .func = cmd_ack},
         {.command = "status", .help = "Moisture, pump, fault, warning, check, daily count, and why automatic watering is not ready",
          .func = cmd_status},

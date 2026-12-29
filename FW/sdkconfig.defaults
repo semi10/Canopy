@@ -19,6 +19,16 @@ CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT=n
 CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
 CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
 CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2
+# Bonds (System ADR-013): kept in NVS; 4 plus a spare slot (bond_list.h), and 6
+# subscriptions for each. Secure Connections only.
+CONFIG_BT_NIMBLE_NVS_PERSIST=y
+CONFIG_BT_NIMBLE_MAX_BONDS=5
+CONFIG_BT_NIMBLE_MAX_CCCDS=30
+CONFIG_BT_NIMBLE_SM_LEGACY=n
+# While NimBLE holds events back until CONNECT, it refuses a bonded device that pairs
+# again at once (one that lost its side of the bond). canopy_ble.c takes the events in
+# any order instead.
+CONFIG_BT_NIMBLE_DEFER_CONN_EVENTS_UNTIL_CONNECT=n
 
 # Crash dumps to the coredump partition, read with `idf.py coredump-info`
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y

@@ -350,11 +350,13 @@ dependencies = [
 name = "canopy-ble"
 version = "0.1.0"
 dependencies = [
+ "bluez-async",
  "btleplug",
  "canopy-proto",
  "futures",
  "thiserror 2.0.21",
  "tokio",
+ "windows",
 ]
 
 [[package]]
@@ -371,6 +373,10 @@ dependencies = [
 [[package]]
 name = "canopy-proto"
 version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "uuid",
+]
 
 [[package]]
 name = "cargo-platform"

@@ -41,8 +41,8 @@ There is no battery-backed RTC: the Host sets the clock on every connect. The C6
 - The C6 samples the sensor **every minute** for the RGB LED and the Status %, and **every hour** for the log and the watering decision ([ADR-010](DECISIONS.md)). Each sample averages 32 ADC reads. No sample is taken while the pump runs (the reading shifts up to +19 mV); one that falls due waits until 2 s after it stops.
 - Two-point linear calibration: the Host sends **Calibrate dry** and **Calibrate wet** commands, and the C6 stores its own raw reading as 0 % and 100 %. A point is the average of 10 samples taken 1 s apart, and is refused (with the reason) if they spread more than 20 mV, if the pump is running, or if dry does not read at least 100 mV above wet ([ADR-010](DECISIONS.md)). % is clamped to 0-100.
 - Both points are taken in the pot's own soil, with the sensor in to its line: wet is the soil after a thorough watering, once drained; dry is the same soil when truly dry. Air and water span a much wider range than the pot uses ([ADR-010](DECISIONS.md)).
-- The flash log stores the **raw** reading: the sensor voltage in calibrated millivolts, before conversion to % ([FW ADR-006](../FW/DECISIONS.md)). Calibration changes are logged as events, so the % for any record can be computed with the calibration that was active then.
-- The C6 converts raw to % itself. **Only % goes over Bluetooth.** Raw readings appear only on the USB debug console.
+- The flash log stores the **raw** reading: the sensor voltage in calibrated millivolts, before conversion to % ([FW ADR-006](../FW/DECISIONS.md)), and next to it the % at that moment ([ADR-013](DECISIONS.md)). Calibration changes are logged as events, so the % for any record can be computed with the calibration that was active then.
+- The C6 converts raw to % itself. Both the % and the raw mV go over Bluetooth; the Host shows % and gives the mV as a detail ([ADR-013](DECISIONS.md)).
 
 ### Automatic watering
 - **Automatic watering On/Off:** Host setting, stored in NVS, **Off by default** ([ADR-007](DECISIONS.md)). While Off, the C6 still samples, logs and shows moisture, but never starts the pump by itself. Manual watering is not affected.
@@ -82,7 +82,7 @@ There is no battery-backed RTC: the Host sets the clock on every connect. The C6
 |---------|--------|
 | Short press | Acknowledge fault |
 | Hold 2 s | Start manual watering (press again to stop) |
-| Triple press | Open a 1-minute BLE pairing window |
+| Triple press | Open the BLE pairing window: until a device pairs, 1 minute at most |
 | Any press while the pump runs | Stop the pump at once, on the press (manual or automatic). The press is not also an acknowledgement or part of a triple press |
 
 Exact timing and edge cases (debounce, the 400 ms multi-press window, presses beyond three) are in [FW ADR-004](../FW/DECISIONS.md).
@@ -107,8 +107,8 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 
 ### Bluetooth LE
 - GATT peripheral. The contract is in [PROTOCOL.md](PROTOCOL.md).
-- Up to 2 simultaneous connections and several stored bonds (PC now, Android phone later).
-- Bonding without a passkey. New devices can only pair during the 1-minute window opened by a triple press; otherwise only bonded devices may connect.
+- Up to 2 simultaneous connections and up to 4 stored bonds (PC now, Android phone later). A fifth device replaces the bond that connected least recently ([ADR-013](DECISIONS.md)).
+- Bonding without a passkey. New devices can only pair during the window opened by a triple press, which closes after one pairing or 1 minute; otherwise a connection that is not encrypted with a stored bond within 5 s is dropped, and nothing can be read or written before that ([ADR-013](DECISIONS.md)).
 - Plain, documented little-endian byte layouts, so any client language (Rust, Kotlin) can implement them.
 
 ## Behaviour (Host)
@@ -123,6 +123,7 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 - Windows toast notification on a fault and on the daily-limit warning ([ADR-011](DECISIONS.md)), including one found on reconnect. Nothing else toasts.
 - Window: moisture status, fault acknowledge, manual watering start/stop, settings, calibration, AC control panel, and a log viewer with a chart.
 - Sets the C6 clock on every connect.
+- Keeps its own copy of the log and fetches only the new records on each connect ([ADR-013](DECISIONS.md)).
 - Owns the AC state: stores the last state sent and always sends the full state.
 - A command-line tool (`canopy-cli`) shares the BLE and protocol code. It is used to test the firmware before the UI exists.
 

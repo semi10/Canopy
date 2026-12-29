@@ -11,19 +11,19 @@ Tauri 2 + Rust tray app and `canopy-cli`. System phases are in [System/ROADMAP.m
 **Done when**: `canopy-cli scan` sees the C6.
 
 ## Phase 5 (with FW): CLI
-- [ ] 5.1 `canopy-proto` implements `System/PROTOCOL.md` v1 with round-trip tests
-- [ ] 5.2 CLI commands: status, settings get/set, time sync, ack, water start/stop, calibrate dry/wet, log fetch, AC set
-- [ ] 5.3 Bonding from Windows (check `btleplug` limits; fall back to WinRT if needed)
+- [x] 5.1 `canopy-proto` implements `System/PROTOCOL.md` v1 with round-trip tests
+- [x] 5.2 CLI commands: status, settings get/set, time sync, ack, water start/stop, calibrate dry/wet, log fetch (only the new records, appended to a file; System ADR-013), refusals worded from the C6's reason codes. AC set follows in Phase 6. Done 2026-12-29 on Linux and Windows 11: every command, and on Windows the log fetch brought 2 records, then none, then exactly the 2 made by settings changes. A calibration that succeeds was tried on Linux only (FW 5.5)
+- [x] 5.3 Bonding from Windows (check `btleplug` limits; fall back to WinRT if needed). Done first, with FW 5.2 and a CLI that only pairs and reads Status. Done 2026-12-28 on Windows 11: `btleplug` cannot pair, so WinRT does (Host ADR-003); `pair`, `unpair` and `status` work, and `status` still works after a power cut of the C6. With the window closed Windows reports only its general failure (status 19)
 
 **Done when**: every FW feature can be driven from the CLI on Windows.
 
 ## Phase 7: Tray app
 - [ ] 7.1 Design the Canopy tree-crown icon (16/20/24/32 px), about 8 green-to-yellow steps, grey and red "!" variants
 - [ ] 7.2 Tray: icon states, tooltip text, menu; closing the window hides it to the tray
-- [ ] 7.3 Background BLE connection with auto-reconnect and time sync on connect
+- [ ] 7.3 Background BLE connection with auto-reconnect and time sync on connect. From the Phase 5 review: keep trying after a failed connect (this happens on the Linux PC); reconnect on `Error::Closed`, and also when no Status has come for 3 minutes (the C6 sends one at least once a minute, except while the pump runs); connect only to a C6 this computer is paired with, passing over any other device that advertises as one; if the C6 has dropped this computer's bond, connecting only ever fails, so tell the user to unpair and pair again
 - [ ] 7.4 Main window: status (with the daily-limit warning, System ADR-011; and the *log unavailable* flag with an offer to reformat the log, System ADR-012), fault acknowledge, manual watering toggle, automatic watering On/Off (and why it is blocked), settings, calibration (moisture dry/wet, taken in the pot's soil: "soil just watered and drained" and "dry soil", System ADR-010; and flow: run the pump for a fixed time, enter the ml measured), watering amount in ml with the largest amount allowed (500 ml, or flow rate × 75 s if smaller; System ADR-007), and the C6's refusal reasons shown as they come
 - [ ] 7.5 AC control panel: the Host stores the last state sent (survives restarts), shows it, and always sends the full state (System ADR-008)
-- [ ] 7.6 Log viewer with chart and event list. Unsynced records are dated from their boot's first time set; a boot with none is shown as a block of unknown date just before the next boot, with a gap of unknown length; a log that starts again from record 1 (the C6's newest below the Host's, or the record at the Host's newest number reading differently) is kept apart as a new log (System ADR-012)
+- [ ] 7.6 Log viewer with chart and event list, from the Host's own copy of the log (System ADR-013). Unsynced records are dated from their boot's first time set; a boot with none is shown as a block of unknown date just before the next boot, with a gap of unknown length; a log that starts again from record 1 (the C6's newest below the Host's, or the record at the Host's newest number reading differently) is kept apart as a new log (System ADR-012)
 - [ ] 7.7 Toast notification on a fault and on the daily-limit warning, including one found on reconnect (System ADR-011); single instance; autostart
 - [ ] 7.8 Portable `Canopy.exe` build; full-day test on the office PC (Semion)
 
@@ -34,5 +34,5 @@ Tauri 2 + Rust tray app and `canopy-cli`. System phases are in [System/ROADMAP.m
 | Phase | Status | Started | Completed |
 |-------|--------|---------|-----------|
 | 0. Setup | Done | 2026-12-19 | 2026-12-19 |
-| 5. CLI | Not started | | |
+| 5. CLI | Done | 2026-12-28 | 2026-12-29 |
 | 7. Tray app | Not started | | |

@@ -36,6 +36,15 @@ esp_err_t settings_set(setting_id_t id, uint16_t value, char *msg, size_t msg_le
 /* A stored value that differs from the old one writes a log record: a setting, or a
  * calibration point (0 = cleared). */
 
+/*
+ * Change several settings together (System ADR-013): those in mask (1 << id, not the
+ * calibration points) take their value from *want. All are changed or none. When the
+ * rules refuse it: ESP_ERR_INVALID_ARG, with the rule, the setting and the limit (see
+ * settings_rules.h). Another error: the flash.
+ */
+esp_err_t settings_change(const settings_t *want, uint32_t mask, settings_err_t *rule,
+                          setting_id_t *bad, uint16_t *limit);
+
 /* The settings reset flag: raised when NVS had to be erased, until cleared. */
 bool settings_reset_flag(void);
 

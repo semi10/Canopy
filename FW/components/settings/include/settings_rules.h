@@ -60,6 +60,25 @@ settings_err_t settings_check(const settings_t *s, setting_id_t *bad);
 settings_err_t settings_try_set(settings_t *s, setting_id_t id, uint16_t value, setting_id_t *bad);
 
 /*
+ * A change of several settings (System ADR-013): the ones in mask (1 << id) take their
+ * value from `want`, and the result is checked as a whole. *next is the result, also
+ * when refused (for settings_limit). *bad as in settings_check.
+ */
+settings_err_t settings_check_change(const settings_t *cur, const settings_t *want, uint32_t mask,
+                                     settings_t *next, setting_id_t *bad);
+
+/* The settings that differ between cur and next, in an order in which every step on the
+ * way passes the rules (both pass them). Automatic watering is switched off first and on
+ * last. Returns how many. The calibration points are not included: they are set one at
+ * a time. */
+int settings_change_order(const settings_t *cur, const settings_t *next,
+                          setting_id_t order[SETTING_COUNT]);
+
+/* The limit a refused change broke: the nearest allowed value, the largest amount at the
+ * flow rate (ml), or the smallest distance between the points (mV). */
+uint16_t settings_limit(const settings_t *refused, settings_err_t err, setting_id_t bad);
+
+/*
  * For values loaded from NVS: anything out of range goes back to its default;
  * an amount the time limit can't deliver, or a calibration pair in the wrong
  * order, goes back to unset. Returns a bit mask (1 << id) of what was reset.

@@ -15,7 +15,7 @@
 
 /* Record types. The numbers are part of the BLE contract: never renumber. */
 typedef enum {
-    FLASHLOG_SAMPLE = 1,          /* an hourly or check reading: data = mV (0: the read failed), status in flags */
+    FLASHLOG_SAMPLE = 1,          /* an hourly or check reading: data = mV and % (flashlog_sample_data), status in flags */
     FLASHLOG_BOOT = 2,            /* data = reset reason (FLASHLOG_RESET_*) */
     FLASHLOG_TIME_SET = 3,        /* the clock went from unset to set: time = the clock, data = uptime s */
     FLASHLOG_TIME_JUMP = 4,       /* a set moved the clock more than 2 s: data = correction s (int32) */
@@ -100,6 +100,23 @@ static inline flashlog_status_t flashlog_status(const flashlog_rec_t *r)
 static inline uint8_t flashlog_status_flags(flashlog_status_t st)
 {
     return (uint8_t)(((unsigned)st << FLASHLOG_STATUS_SHIFT) & FLASHLOG_STATUS_MASK);
+}
+
+/* A sample's data (System ADR-013): the raw mV (0: the read failed) in bytes 0-1, the % in
+ * byte 2, and in byte 3 whether that % is valid. pct < 0: none. */
+static inline uint32_t flashlog_sample_data(uint16_t mv, int pct)
+{
+    return mv | (pct < 0 ? 0 : (uint32_t)pct << 16 | 1u << 24);
+}
+
+static inline uint16_t flashlog_sample_mv(uint32_t data)
+{
+    return (uint16_t)data;
+}
+
+static inline int flashlog_sample_pct(uint32_t data)
+{
+    return data >> 24 & 1 ? (int)(data >> 16 & 0xFF) : -1;
 }
 
 /* Names for the console. */

@@ -1,6 +1,8 @@
 /* The app task (see app.h, FW ADR-009). */
 #include "app.h"
+#include "canopy_ble.h"
 
+#include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -39,7 +41,7 @@ static const char *TAG_W = "watering";
 #define BIT_BTN_TRIPLE   (1u << 11)
 #define BIT_BTN_PRESS    (1u << 12)
 #define BIT_POKE         (1u << 13) /* a setting changed: read now */
-#define BIT_LED          (1u << 14) /* redraw the RGB LED */
+#define BIT_LED          (1u << 14) /* redraw the RGB LED, publish the status */
 
 #define TASK_STACK 4096
 #define TASK_PRIO 4
@@ -51,11 +53,12 @@ typedef enum {
     CMD_ACK,
     CMD_CALIBRATE,
     CMD_TIME_SET,
+    CMD_FLOW_RUN,
 } cmd_type_t;
 
 typedef struct {
     SemaphoreHandle_t done;
-    esp_err_t err;
+    ble_code_t code;
     char *msg;
     size_t len;
 } reply_t;
@@ -89,7 +92,9 @@ static struct {
     int n;
     uint16_t mv[MOISTURE_CAL_SAMPLES];
     uint32_t done;
-    bool ok;
+    ble_code_t code;
+    bool last_dry;
+    uint16_t point, spread; /* 0: not measured */
     char result[sizeof s_status.cal_result];
 } s_cal;
 
@@ -190,11 +195,15 @@ static void publish(void)
     st.blockers = watering_blockers(&s_w, &now, &s_set, out_of_range);
     st.cal_running = s_cal.active;
     st.cal_done = s_cal.done;
-    st.cal_ok = s_cal.ok;
+    st.cal_code = s_cal.code;
+    st.cal_dry = s_cal.last_dry;
+    st.cal_mv = s_cal.point;
+    st.cal_spread_mv = s_cal.spread;
     memcpy(st.cal_result, s_cal.result, sizeof st.cal_result);
     portENTER_CRITICAL(&s_mux);
     s_status = st;
     portEXIT_CRITICAL(&s_mux);
+    canopy_ble_update(); /* notifies the clients if something they show changed */
 }
 
 /* ---- the watering logic ---- */
@@ -223,12 +232,12 @@ static void log_entry(const watering_log_t *e)
 
 static watering_refusal_t feed(watering_event_t ev);
 
-/* The flash log records of one call's entries (System ADR-012); mv is the raw
- * reading of the sample the call was about. */
-static void log_records(const watering_out_t *out, uint16_t mv)
+/* The flash log records of one call's entries (System ADR-012); sample is the
+ * reading the call was about (flashlog_sample_data). */
+static void log_records(const watering_out_t *out, uint32_t sample)
 {
     for (int i = 0; i < out->n_log; i++) {
-        watering_record_t rec = watering_log_record(&out->log[i], mv);
+        watering_record_t rec = watering_log_record(&out->log[i], sample);
         if (rec.type == 0) {
             continue;
         }
@@ -240,7 +249,7 @@ static void log_records(const watering_out_t *out, uint16_t mv)
 }
 
 /* Carry out the actions of one call, in the order watering.h asks for. */
-static void apply(const watering_out_t *out, uint16_t mv)
+static void apply(const watering_out_t *out, uint32_t sample)
 {
     bool saved = true;
     if (out->save) {
@@ -284,25 +293,25 @@ static void apply(const watering_out_t *out, uint16_t mv)
     for (int i = 0; i < out->n_log; i++) {
         log_entry(&out->log[i]);
     }
-    log_records(out, mv);
+    log_records(out, sample);
     if (start_failed) {
         feed((watering_event_t){.type = WATERING_EV_PUMP_ENDED, .pump_end = WATERING_PUMP_FAILED});
     }
 }
 
-/* mv: the raw reading of an hourly or check event, for its sample record. */
-static watering_refusal_t feed_mv(watering_event_t ev, uint16_t mv)
+/* sample: the reading of an hourly or check event, for its record (flashlog_sample_data). */
+static watering_refusal_t feed_sample(watering_event_t ev, uint32_t sample)
 {
     watering_now_t now = now_wt();
     watering_out_t out;
     watering_handle(&s_w, &ev, &now, &s_set, &out);
-    apply(&out, mv);
+    apply(&out, sample);
     return out.refused;
 }
 
 static watering_refusal_t feed(watering_event_t ev)
 {
-    return feed_mv(ev, 0);
+    return feed_sample(ev, 0);
 }
 
 /* ---- readings ---- */
@@ -349,33 +358,35 @@ static void take_due_readings(void)
     log_reading(&prev, &r, s_due_hourly);
 
     watering_reading_t wr = {.valid = has_pct(&r), .pct = r.pct};
+    uint32_t sample = flashlog_sample_data(r.mv, has_pct(&r) ? r.pct : -1);
     s_due_minute = false;
     if (s_due_check) {
         s_due_check = false;
-        feed_mv((watering_event_t){.type = WATERING_EV_CHECK, .reading = wr}, r.mv);
+        feed_sample((watering_event_t){.type = WATERING_EV_CHECK, .reading = wr}, sample);
     }
     if (s_due_hourly) {
         s_due_hourly = false;
-        feed_mv((watering_event_t){.type = WATERING_EV_HOURLY, .reading = wr}, r.mv);
+        feed_sample((watering_event_t){.type = WATERING_EV_HOURLY, .reading = wr}, sample);
     }
 }
 
 /* ---- calibration job ---- */
 
-static void cal_finish(esp_err_t err, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-static void cal_finish(esp_err_t err, const char *fmt, ...)
+static void cal_finish(ble_code_t code, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void cal_finish(ble_code_t code, const char *fmt, ...)
 {
     esp_timer_stop(s_t_cal);
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(s_cal.result, sizeof s_cal.result, fmt, ap);
     va_end(ap);
-    ESP_LOG_LEVEL_LOCAL(err == ESP_OK ? ESP_LOG_INFO : ESP_LOG_WARN, TAG, "Calibration: %s",
+    ESP_LOG_LEVEL_LOCAL(code == BLE_CODE_OK ? ESP_LOG_INFO : ESP_LOG_WARN, TAG, "Calibration: %s",
                         s_cal.result);
     s_cal.active = false;
-    s_cal.ok = err == ESP_OK;
+    s_cal.code = code;
+    s_cal.last_dry = s_cal.dry;
     s_cal.done++;
-    if (err == ESP_OK) {
+    if (code == BLE_CODE_OK) {
         s_due_minute = true; /* the LED follows the new calibration */
     }
 }
@@ -387,12 +398,12 @@ static void cal_step(void)
     }
     const char *name = s_cal.dry ? "dry" : "wet";
     if (pump_busy()) {
-        cal_finish(ESP_ERR_INVALID_STATE, "%s point not taken: the pump started", name);
+        cal_finish(BLE_CODE_PUMP_RUNNING, "%s point not taken: the pump started", name);
         return;
     }
     moisture_reading_t r;
     if (moisture_read(&r) != ESP_OK) {
-        cal_finish(ESP_FAIL, "%s point not taken: sensor read failed", name);
+        cal_finish(BLE_CODE_CAL_READ, "%s point not taken: sensor read failed", name);
         return;
     }
     s_cal.mv[s_cal.n++] = r.mv;
@@ -400,16 +411,19 @@ static void cal_step(void)
         return;
     }
     uint16_t point, spread;
-    switch (moisture_cal_point(s_cal.mv, MOISTURE_CAL_SAMPLES, &point, &spread)) {
+    moisture_cal_result_t res = moisture_cal_point(s_cal.mv, MOISTURE_CAL_SAMPLES, &point, &spread);
+    s_cal.point = point;
+    s_cal.spread = spread;
+    switch (res) {
     case MOISTURE_CAL_OK:
         break;
     case MOISTURE_CAL_SPREAD:
-        cal_finish(ESP_ERR_INVALID_ARG,
+        cal_finish(BLE_CODE_CAL_SPREAD,
                    "%s point not taken: readings spread %u mV (at most %u); keep the sensor still",
                    name, spread, MOISTURE_CAL_MAX_SPREAD_MV);
         return;
     default:
-        cal_finish(ESP_ERR_INVALID_ARG,
+        cal_finish(BLE_CODE_CAL_RANGE,
                    "%s point not taken: %u mV is outside %u-%u mV; is the sensor connected?", name,
                    point, MOISTURE_VALID_MIN_MV, MOISTURE_VALID_MAX_MV);
         return;
@@ -419,9 +433,9 @@ static void cal_step(void)
                                  sizeof why);
     settings_get(&s_set);
     if (err == ESP_OK) {
-        cal_finish(ESP_OK, "%s point set: %u mV (readings spread %u mV)", name, point, spread);
+        cal_finish(BLE_CODE_OK, "%s point set: %u mV (readings spread %u mV)", name, point, spread);
     } else {
-        cal_finish(err, "%s point (%u mV) not stored: %s", name, point, why);
+        cal_finish(err == ESP_ERR_INVALID_ARG ? BLE_CODE_CAL_ORDER : BLE_CODE_FLASH, "%s point (%u mV) not stored: %s", name, point, why);
     }
 }
 
@@ -429,13 +443,13 @@ static void cal_start(const cmd_t *c)
 {
     const char *name = c->dry ? "dry" : "wet";
     if (s_cal.active) {
-        c->reply->err = ESP_ERR_INVALID_STATE;
+        c->reply->code = BLE_CODE_CAL_RUNNING;
         say(c->reply->msg, c->reply->len, "%s point not taken: a calibration is already running", name);
         xSemaphoreGive(c->reply->done);
         return;
     }
     if (pump_busy()) {
-        c->reply->err = ESP_ERR_INVALID_STATE;
+        c->reply->code = BLE_CODE_PUMP_RUNNING;
         say(c->reply->msg, c->reply->len, "%s point not taken: the pump is running", name);
         xSemaphoreGive(c->reply->done);
         return;
@@ -443,7 +457,8 @@ static void cal_start(const cmd_t *c)
     s_cal.active = true;
     s_cal.dry = c->dry;
     s_cal.n = 0;
-    c->reply->err = ESP_OK;
+    s_cal.point = s_cal.spread = 0;
+    c->reply->code = BLE_CODE_OK;
     say(c->reply->msg, c->reply->len, "%s point: taking %d readings 1 s apart", name,
         MOISTURE_CAL_SAMPLES);
     xSemaphoreGive(c->reply->done); /* the result comes through the status */
@@ -460,11 +475,11 @@ static void time_set(const cmd_t *c)
     reply_t *rp = c->reply;
     uint32_t up_s = clock_uptime_s();
     clock_set_result_t r = clock_set(c->unix_s);
-    rp->err = ESP_OK;
+    rp->code = BLE_CODE_OK; /* set, even if its record could not be written */
     esp_err_t lerr = ESP_OK;
     switch (r.kind) {
     case CLOCK_SET_REFUSED:
-        rp->err = ESP_ERR_INVALID_ARG;
+        rp->code = BLE_CODE_TIME_TOO_EARLY;
         say(rp->msg, rp->len, "Refused: %lu is before 2026-01-01 (Unix seconds, UTC)",
             (unsigned long)c->unix_s);
         xSemaphoreGive(rp->done);
@@ -494,11 +509,41 @@ static void time_set(const cmd_t *c)
 
 /* ---- commands and the button ---- */
 
-static esp_err_t refusal_err(watering_refusal_t r)
+static ble_code_t refusal_code(watering_refusal_t r)
 {
-    return r == WATERING_OK ? ESP_OK
-           : r == WATERING_REFUSED_NO_AMOUNT ? ESP_ERR_INVALID_ARG
-                                             : ESP_ERR_INVALID_STATE;
+    switch (r) {
+    case WATERING_REFUSED_NO_AMOUNT:   return BLE_CODE_NO_AMOUNT;
+    case WATERING_REFUSED_BUSY:        return BLE_CODE_PUMP_RUNNING;
+    case WATERING_REFUSED_NOT_RUNNING: return BLE_CODE_PUMP_NOT_RUNNING;
+    case WATERING_REFUSED_NO_FAULT:    return BLE_CODE_NO_FAULT;
+    default:                           return BLE_CODE_OK;
+    }
+}
+
+/* Manual watering, from any side. A raw run (`pump`, the flow calibration) is not the
+ * watering logic's, so it is looked for here. */
+static watering_refusal_t start_manual(watering_by_t by)
+{
+    if (s_w.pump == WATERING_PUMP_IDLE && pump_running(NULL, NULL)) {
+        return WATERING_REFUSED_BUSY;
+    }
+    return feed((watering_event_t){.type = WATERING_EV_MANUAL_START, .by = by});
+}
+
+static void flow_run(reply_t *rp)
+{
+    esp_err_t err = pump_run_ms(APP_FLOW_RUN_MS);
+    rp->code = err == ESP_OK                  ? BLE_CODE_OK
+               : err == ESP_ERR_INVALID_STATE ? BLE_CODE_PUMP_RUNNING
+                                              : BLE_CODE_PUMP_FAILED;
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "Flow calibration run: %u s", APP_FLOW_RUN_MS / 1000);
+        say(rp->msg, rp->len, "Flow calibration: the pump runs for %u s", APP_FLOW_RUN_MS / 1000);
+    } else {
+        say(rp->msg, rp->len, "Refused: %s", err == ESP_ERR_INVALID_STATE
+                ? watering_refusal_text(WATERING_REFUSED_BUSY) : "the pump did not start");
+    }
+    xSemaphoreGive(rp->done);
 }
 
 /* Stop any run; the button and `water stop` also stop a raw `pump` run. */
@@ -523,8 +568,17 @@ static void handle_cmd(const cmd_t *c)
     case CMD_TIME_SET:
         time_set(c);
         return; /* it replies itself */
+    case CMD_FLOW_RUN:
+        flow_run(rp);
+        return; /* it replies itself */
     case CMD_WATER_START:
-        r = feed((watering_event_t){.type = WATERING_EV_MANUAL_START, .by = c->by});
+        r = start_manual(c->by);
+        if (r == WATERING_OK && s_w.pump != WATERING_PUMP_MANUAL) {
+            rp->code = BLE_CODE_PUMP_FAILED;
+            say(rp->msg, rp->len, "The pump did not start");
+            xSemaphoreGive(rp->done);
+            return;
+        }
         if (r == WATERING_OK) {
             uint32_t ms = settings_run_ms(s_set.v[SETTING_AMOUNT_ML], s_set.v[SETTING_FLOW_DML]);
             say(rp->msg, rp->len, "Manual watering: %u ml, %lu.%01lu s", s_set.v[SETTING_AMOUNT_ML],
@@ -547,7 +601,7 @@ static void handle_cmd(const cmd_t *c)
         r = WATERING_OK;
         break;
     }
-    rp->err = refusal_err(r);
+    rp->code = refusal_code(r);
     if (r != WATERING_OK) {
         say(rp->msg, rp->len, "Refused: %s", watering_refusal_text(r));
     }
@@ -568,13 +622,13 @@ static void handle_button(uint32_t bits)
     }
     if (bits & BIT_BTN_HOLD) {
         watering_refusal_t r =
-            feed((watering_event_t){.type = WATERING_EV_MANUAL_START, .by = WATERING_BY_BUTTON});
+            start_manual(WATERING_BY_BUTTON);
         if (r != WATERING_OK) {
             ESP_LOGW(TAG, "2 s hold: manual watering refused: %s", watering_refusal_text(r));
         }
     }
     if (bits & BIT_BTN_TRIPLE) {
-        ESP_LOGI(TAG, "Triple press: the pairing window comes in Phase 5");
+        canopy_ble_open_window(); /* it logs that it is open */
     }
 }
 
@@ -685,13 +739,11 @@ esp_err_t app_start(void)
 
 /* ---- the API for other tasks ---- */
 
-static esp_err_t send_cmd(cmd_t c, char *msg, size_t len)
+static ble_code_t send_cmd(cmd_t c, char *msg, size_t len)
 {
-    ESP_RETURN_ON_FALSE(s_task != NULL, ESP_ERR_INVALID_STATE, TAG, "not started");
-    ESP_RETURN_ON_FALSE(xTaskGetCurrentTaskHandle() != s_task, ESP_ERR_INVALID_STATE, TAG,
-                        "called from the app task");
+    assert(s_task != NULL && xTaskGetCurrentTaskHandle() != s_task); /* it would wait for itself */
     StaticSemaphore_t buf;
-    reply_t rp = {.done = xSemaphoreCreateBinaryStatic(&buf), .err = ESP_FAIL, .msg = msg, .len = len};
+    reply_t rp = {.done = xSemaphoreCreateBinaryStatic(&buf), .code = BLE_CODE_OK, .msg = msg, .len = len};
     say(msg, len, "%s", "");
     c.reply = &rp;
     xQueueSend(s_cmds, &c, portMAX_DELAY);
@@ -700,30 +752,35 @@ static esp_err_t send_cmd(cmd_t c, char *msg, size_t len)
      * stack, so wait for it however long it takes. */
     xSemaphoreTake(rp.done, portMAX_DELAY);
     vSemaphoreDelete(rp.done);
-    return rp.err;
+    return rp.code;
 }
 
-esp_err_t app_water_start(watering_by_t by, char *msg, size_t len)
+ble_code_t app_water_start(watering_by_t by, char *msg, size_t len)
 {
     return send_cmd((cmd_t){.type = CMD_WATER_START, .by = by}, msg, len);
 }
 
-esp_err_t app_water_stop(watering_by_t by, char *msg, size_t len)
+ble_code_t app_water_stop(watering_by_t by, char *msg, size_t len)
 {
     return send_cmd((cmd_t){.type = CMD_WATER_STOP, .by = by}, msg, len);
 }
 
-esp_err_t app_ack(watering_by_t by, char *msg, size_t len)
+ble_code_t app_ack(watering_by_t by, char *msg, size_t len)
 {
     return send_cmd((cmd_t){.type = CMD_ACK, .by = by}, msg, len);
 }
 
-esp_err_t app_calibrate(bool dry, char *msg, size_t len)
+ble_code_t app_flow_run(char *msg, size_t len)
+{
+    return send_cmd((cmd_t){.type = CMD_FLOW_RUN}, msg, len);
+}
+
+ble_code_t app_calibrate(bool dry, char *msg, size_t len)
 {
     return send_cmd((cmd_t){.type = CMD_CALIBRATE, .dry = dry}, msg, len);
 }
 
-esp_err_t app_time_set(uint32_t unix_s, watering_by_t by, char *msg, size_t len)
+ble_code_t app_time_set(uint32_t unix_s, watering_by_t by, char *msg, size_t len)
 {
     return send_cmd((cmd_t){.type = CMD_TIME_SET, .unix_s = unix_s, .by = by}, msg, len);
 }
@@ -731,6 +788,11 @@ esp_err_t app_time_set(uint32_t unix_s, watering_by_t by, char *msg, size_t len)
 void app_settings_changed(void)
 {
     notify(BIT_POKE);
+}
+
+void app_refresh(void)
+{
+    notify(BIT_LED);
 }
 
 void app_debug_hourly_now(void)
