@@ -13,9 +13,9 @@ flashlog_by_t watering_by_record(watering_by_t by)
     return FLASHLOG_BY_OTHER;
 }
 
-static watering_record_t sample(flashlog_status_t st, uint16_t mv)
+static watering_record_t reading(flashlog_status_t st, uint32_t sample)
 {
-    return (watering_record_t){.type = FLASHLOG_SAMPLE, .flags = flashlog_status_flags(st), .data = mv};
+    return (watering_record_t){.type = FLASHLOG_SAMPLE, .flags = flashlog_status_flags(st), .data = sample};
 }
 
 static watering_record_t event(flashlog_type_t type, uint32_t data)
@@ -23,16 +23,16 @@ static watering_record_t event(flashlog_type_t type, uint32_t data)
     return (watering_record_t){.type = (uint8_t)type, .data = data};
 }
 
-watering_record_t watering_log_record(const watering_log_t *e, uint16_t mv)
+watering_record_t watering_log_record(const watering_log_t *e, uint32_t sample)
 {
     uint32_t by = watering_by_record(e->by);
     switch (e->type) {
-    case WATERING_LOG_SAMPLE_NOT_NEEDED: return sample(FLASHLOG_ST_NOT_NEEDED, mv);
-    case WATERING_LOG_SAMPLE_BLOCKED:    return sample(FLASHLOG_ST_NOT_READY, mv);
-    case WATERING_LOG_SAMPLE_LIMITED:    return sample(FLASHLOG_ST_LIMITED, mv);
-    case WATERING_LOG_SAMPLE_TRIGGERED:  return sample(FLASHLOG_ST_TRIGGERED, mv);
-    case WATERING_LOG_CHECK_OK:          return sample(FLASHLOG_ST_WATERING_OK, mv);
-    case WATERING_LOG_CHECK_FAILED:      return sample(FLASHLOG_ST_FAILED, mv);
+    case WATERING_LOG_SAMPLE_NOT_NEEDED: return reading(FLASHLOG_ST_NOT_NEEDED, sample);
+    case WATERING_LOG_SAMPLE_BLOCKED:    return reading(FLASHLOG_ST_NOT_READY, sample);
+    case WATERING_LOG_SAMPLE_LIMITED:    return reading(FLASHLOG_ST_LIMITED, sample);
+    case WATERING_LOG_SAMPLE_TRIGGERED:  return reading(FLASHLOG_ST_TRIGGERED, sample);
+    case WATERING_LOG_CHECK_OK:          return reading(FLASHLOG_ST_WATERING_OK, sample);
+    case WATERING_LOG_CHECK_FAILED:      return reading(FLASHLOG_ST_FAILED, sample);
     case WATERING_LOG_AUTO_DONE:         return event(FLASHLOG_AUTO_DONE, 0);
     case WATERING_LOG_AUTO_STOPPED:      return event(FLASHLOG_AUTO_STOPPED, by);
     case WATERING_LOG_WARNING_RAISED:    return event(FLASHLOG_WARNING_RAISED, 0);

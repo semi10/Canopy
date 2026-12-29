@@ -1,13 +1,15 @@
 //! `canopy-cli`: drives the Canopy C6 over BLE without the tray app.
-//! The log follows in FW 5.4, the AC in Phase 6.
+//! The AC follows in Phase 6.
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use btleplug::api::Peripheral as _;
 use btleplug::platform::Peripheral;
-use canopy_ble::{Event, Session, btleplug, pairing};
+use canopy_ble::{Event, LogStore, Session, btleplug, pairing};
 use canopy_proto::command::Code;
+use canopy_proto::log::{Record, Time};
 use canopy_proto::status::{Flags, Pump};
 use canopy_proto::{Change, Command as Request, Settings, Status};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -85,6 +87,18 @@ enum Command {
     FlowRun,
     /// Clear the "settings were reset" flag
     ClearReset,
+    /// Fetch the new log records into a file and show the newest
+    Log {
+        /// This computer's copy of the log
+        #[arg(short, long, default_value = "canopy-log.bin")]
+        file: PathBuf,
+        /// How many to show
+        #[arg(short, long, default_value_t = 20)]
+        show: usize,
+        /// Only show what the file holds, without connecting
+        #[arg(long)]
+        offline: bool,
+    },
     /// Erase the log and start it again. Refused unless the log is unavailable
     ReformatLog,
 }
@@ -152,6 +166,11 @@ async fn main() -> anyhow::Result<ExitCode> {
         Command::Calibrate { point } => calibrate(matches!(point, Point::Wet)).await,
         Command::FlowRun => send(Request::FlowRun).await,
         Command::ClearReset => send(Request::ClearSettingsReset).await,
+        Command::Log {
+            file,
+            show,
+            offline,
+        } => log(&file, show, offline).await,
         Command::ReformatLog => send(Request::ReformatLog).await,
     }
 }
@@ -251,7 +270,7 @@ async fn follow(s: &mut Session, time: Duration) -> anyhow::Result<()> {
         match event {
             Event::Status(s) => print_status(&s),
             Event::Settings(s) => print_settings(&s),
-            Event::Result(_) => {}
+            Event::Result(_) | Event::Log(_) => {}
         }
     }
     Ok(())
@@ -286,6 +305,60 @@ async fn send(request: Request) -> anyhow::Result<ExitCode> {
         _ => print_status(&status),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+async fn log(file: &std::path::Path, show: usize, offline: bool) -> anyhow::Result<ExitCode> {
+    let mut store = LogStore::open(file)?;
+    if !offline {
+        let mut s = open().await?;
+        let start = Instant::now();
+        let result = store.update(&mut s).await;
+        s.close().await;
+        let done = result?;
+        if let Some(old) = done.old_log {
+            println!(
+                "The C6's log has started again. The old one is kept in {}.",
+                old.display()
+            );
+        }
+        println!(
+            "{} new record(s) in {:.1} s.",
+            done.new,
+            start.elapsed().as_secs_f32()
+        );
+    }
+    for r in store.newest(show)? {
+        print_record(&r);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_record(r: &Record) {
+    let time = match r.time {
+        Time::Clock(t) => utc(t),
+        Time::SinceBoot(s) => format!("{s} s after the start"),
+    };
+    println!("#{:<7} {time:<24} {}", r.seq, r.describe());
+}
+
+/// Unix seconds as a UTC date and time.
+fn utc(t: u32) -> String {
+    let (days, s) = (t / 86400, t % 86400);
+    // Civil date from days since 1970-01-01, counting years from March.
+    let z = days + 719_468;
+    let (era, doe) = (z / 146_097, z % 146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u32::from(month <= 2);
+    format!(
+        "{year}-{month:02}-{day:02} {:02}:{:02}:{:02} UTC",
+        s / 3600,
+        s / 60 % 60,
+        s % 60
+    )
 }
 
 async fn time() -> anyhow::Result<ExitCode> {
@@ -443,6 +516,14 @@ mod tests {
     fn the_command_line_is_consistent() {
         use clap::CommandFactory;
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn dates() {
+        assert_eq!(utc(0), "1970-01-01 00:00:00 UTC");
+        assert_eq!(utc(951_782_400), "2000-02-29 00:00:00 UTC");
+        assert_eq!(utc(1_798_478_178), "2026-12-28 17:16:18 UTC");
+        assert_eq!(utc(1_798_761_599), "2026-12-31 23:59:59 UTC");
     }
 
     #[test]

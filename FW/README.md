@@ -95,6 +95,7 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `time set <unix>` | Set the clock to Unix seconds UTC (on Linux `date +%s`), as the Host will over BLE: the first set after a power cut writes a *time set* record, a move over 2 s a *time jump* record; a time before 2026 is refused |
 | `ble` | The connections, the pairing window, and the bonds, the most recently connected first |
 | `ble pair` | Open the pairing window (until a device pairs, 1 minute at most), as a triple press does |
+| `ble changed` | Tell every bonded device, now or when it next connects, to look at the characteristics again; for one that kept an old layout |
 | `ble clear yes` | Drop every connection and delete every bond; each device must pair again (System ADR-013) |
 | `restart` | Reboot |
 
@@ -124,7 +125,7 @@ In VS Code: Terminal > Run Task > *FW: PC tests*.
 | `components/watering/` | The automatic watering cycle (System ADR-011, [ADR-009](DECISIONS.md)): `watering.c` is the pure-logic state machine (hourly decision, soak and check, fault, daily-limit warning, rolling 24 h limit, manual runs, what survives a reboot); the app task wires it up in task 3.6 |
 | `components/clock/` | The clock (System ADR-012, [ADR-010](DECISIONS.md)): kept across every reset but a power cut by an anchor in RTC memory; `clock_rule.c` (the time-set rule and the anchor's check) is pure and PC-tested |
 | `components/flashlog/` | The flash log on the `log` partition (System ADR-012, [ADR-010](DECISIONS.md)): `flashlog_record.c` (the 16-byte record and its CRC) and `flashlog_ring.c` (the ring buffer over 64 sectors with a header each) are pure and PC-tested; `flashlog.c` is the partition access with a mutex, so any task may append |
-| `components/ble/` | NimBLE ([PROTOCOL.md](../System/PROTOCOL.md), System ADR-013): advertising, the pairing window, bonds, dropping unknown devices, the GATT service and its notifications; `ble_status.c` and `ble_command.c` (the messages), `ble_codes.h` (the result codes) and `bond_list.c` (which bond to drop) are pure logic. `main/ble_app.c` fills Status and Settings, carries out the commands ([ADR-012](DECISIONS.md)) and drives the blue LED |
+| `components/ble/` | NimBLE ([PROTOCOL.md](../System/PROTOCOL.md), System ADR-013): advertising, the pairing window, bonds, dropping unknown devices, the GATT service and its notifications; `ble_status.c`, `ble_command.c` and `ble_log.c` (the messages), `ble_codes.h` (the result codes) and `bond_list.c` (which bond to drop) are pure logic. `main/ble_app.c` fills Status and Settings, carries out the commands ([ADR-012](DECISIONS.md)) and drives the blue LED; `main/log_transfer.c` sends the log ([ADR-013](DECISIONS.md)) |
 | `partitions.csv` | Flash layout ([ADR-003](DECISIONS.md)) |
 | `sdkconfig.defaults` | Build configuration; `sdkconfig` is generated and not committed ([ADR-002](DECISIONS.md)) |
 | `dependencies.lock` | Exact component versions, committed |

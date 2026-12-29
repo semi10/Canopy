@@ -232,12 +232,12 @@ static void log_entry(const watering_log_t *e)
 
 static watering_refusal_t feed(watering_event_t ev);
 
-/* The flash log records of one call's entries (System ADR-012); mv is the raw
- * reading of the sample the call was about. */
-static void log_records(const watering_out_t *out, uint16_t mv)
+/* The flash log records of one call's entries (System ADR-012); sample is the
+ * reading the call was about (flashlog_sample_data). */
+static void log_records(const watering_out_t *out, uint32_t sample)
 {
     for (int i = 0; i < out->n_log; i++) {
-        watering_record_t rec = watering_log_record(&out->log[i], mv);
+        watering_record_t rec = watering_log_record(&out->log[i], sample);
         if (rec.type == 0) {
             continue;
         }
@@ -249,7 +249,7 @@ static void log_records(const watering_out_t *out, uint16_t mv)
 }
 
 /* Carry out the actions of one call, in the order watering.h asks for. */
-static void apply(const watering_out_t *out, uint16_t mv)
+static void apply(const watering_out_t *out, uint32_t sample)
 {
     bool saved = true;
     if (out->save) {
@@ -293,25 +293,25 @@ static void apply(const watering_out_t *out, uint16_t mv)
     for (int i = 0; i < out->n_log; i++) {
         log_entry(&out->log[i]);
     }
-    log_records(out, mv);
+    log_records(out, sample);
     if (start_failed) {
         feed((watering_event_t){.type = WATERING_EV_PUMP_ENDED, .pump_end = WATERING_PUMP_FAILED});
     }
 }
 
-/* mv: the raw reading of an hourly or check event, for its sample record. */
-static watering_refusal_t feed_mv(watering_event_t ev, uint16_t mv)
+/* sample: the reading of an hourly or check event, for its record (flashlog_sample_data). */
+static watering_refusal_t feed_sample(watering_event_t ev, uint32_t sample)
 {
     watering_now_t now = now_wt();
     watering_out_t out;
     watering_handle(&s_w, &ev, &now, &s_set, &out);
-    apply(&out, mv);
+    apply(&out, sample);
     return out.refused;
 }
 
 static watering_refusal_t feed(watering_event_t ev)
 {
-    return feed_mv(ev, 0);
+    return feed_sample(ev, 0);
 }
 
 /* ---- readings ---- */
@@ -358,14 +358,15 @@ static void take_due_readings(void)
     log_reading(&prev, &r, s_due_hourly);
 
     watering_reading_t wr = {.valid = has_pct(&r), .pct = r.pct};
+    uint32_t sample = flashlog_sample_data(r.mv, has_pct(&r) ? r.pct : -1);
     s_due_minute = false;
     if (s_due_check) {
         s_due_check = false;
-        feed_mv((watering_event_t){.type = WATERING_EV_CHECK, .reading = wr}, r.mv);
+        feed_sample((watering_event_t){.type = WATERING_EV_CHECK, .reading = wr}, sample);
     }
     if (s_due_hourly) {
         s_due_hourly = false;
-        feed_mv((watering_event_t){.type = WATERING_EV_HOURLY, .reading = wr}, r.mv);
+        feed_sample((watering_event_t){.type = WATERING_EV_HOURLY, .reading = wr}, sample);
     }
 }
 

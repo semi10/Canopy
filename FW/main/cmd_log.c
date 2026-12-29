@@ -41,8 +41,12 @@ static void print_rec(const flashlog_rec_t *r)
     uint16_t value = (uint16_t)(r->data >> 16); /* bytes 2-3 */
     switch ((flashlog_type_t)r->type) {
     case FLASHLOG_SAMPLE:
-        if (r->data) {
-            printf(": %lu mV, %s", (unsigned long)r->data, flashlog_status_name(flashlog_status(r)));
+        if (flashlog_sample_pct(r->data) >= 0) {
+            printf(": %d %% (%u mV), %s", flashlog_sample_pct(r->data), flashlog_sample_mv(r->data),
+                   flashlog_status_name(flashlog_status(r)));
+        } else if (flashlog_sample_mv(r->data)) {
+            printf(": no %% (%u mV), %s", flashlog_sample_mv(r->data),
+                   flashlog_status_name(flashlog_status(r)));
         } else {
             printf(": read failed, %s", flashlog_status_name(flashlog_status(r)));
         }

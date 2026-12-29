@@ -30,11 +30,15 @@ _Static_assert(CONFIG_BT_NIMBLE_MAX_CONNECTIONS == CANOPY_BLE_MAX_CONNS, "connec
 
 /* Raise it whenever a characteristic is added, removed or moved. Bonded clients may keep
  * the old layout; they are told once that it changed. */
-#define GATT_LAYOUT 2
+#define GATT_LAYOUT 4
 
 #define SUB_STATUS (1u << 0)
 #define SUB_SETTINGS (1u << 1)
 #define SUB_COMMAND (1u << 2)
+#define SUB_LOG (1u << 3)
+
+/* Buffers a log transfer leaves for everything else. */
+#define LOG_KEEP_FREE ((CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT + CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT) / 2)
 
 #define RESULT_QUEUE_LEN 8
 /* The ATT error for a command from a client that did not subscribe to the answers:
@@ -53,7 +57,9 @@ static const ble_uuid128_t SVC_UUID = CANOPY_UUID(0x01);
 static const ble_uuid128_t STATUS_UUID = CANOPY_UUID(0x02);
 static const ble_uuid128_t SETTINGS_UUID = CANOPY_UUID(0x03);
 static const ble_uuid128_t COMMAND_UUID = CANOPY_UUID(0x04);
-static uint16_t s_h_status, s_h_settings, s_h_command; /* value handles */
+static const ble_uuid128_t LOG_UUID = CANOPY_UUID(0x05);
+static const ble_uuid128_t END_UUID = CANOPY_UUID(0xff);
+static uint16_t s_h_status, s_h_settings, s_h_command, s_h_log; /* value handles */
 
 typedef struct {
     bool used;
@@ -72,7 +78,7 @@ static bond_list_t s_bonds;
 static bool s_window;
 static int64_t s_window_end_us;
 static struct ble_npl_callout s_window_timer;
-static struct ble_npl_event s_ev_open, s_ev_clear, s_ev_update, s_ev_results;
+static struct ble_npl_event s_ev_open, s_ev_clear, s_ev_changed, s_ev_update, s_ev_results;
 static canopy_ble_client_t s_next_id;
 
 typedef struct {
@@ -90,6 +96,10 @@ static bool s_started;
 static portMUX_TYPE s_info_mux = portMUX_INITIALIZER_UNLOCKED;
 static canopy_ble_info_t s_info; /* window_left_s is worked out when read */
 static int64_t s_info_window_end_us;
+static struct {
+    canopy_ble_client_t id; /* 0: none */
+    uint16_t handle;
+} s_log_to[CANOPY_BLE_MAX_CONNS]; /* the clients that may be sent the log, under s_info_mux */
 
 static int on_gap(struct ble_gap_event *ev, void *arg);
 
@@ -134,6 +144,11 @@ static void publish(void)
         secured += s_link[i].used && s_link[i].secured;
     }
     portENTER_CRITICAL(&s_info_mux);
+    for (int i = 0; i < CANOPY_BLE_MAX_CONNS; i++) {
+        const link_t *l = &s_link[i];
+        s_log_to[i].id = l->used && l->secured && (l->subs & SUB_LOG) ? l->id : 0;
+        s_log_to[i].handle = l->handle;
+    }
     s_info.links = links;
     s_info.connected = secured;
     s_info.bonds = s_bonds;
@@ -250,7 +265,7 @@ static int on_store_status(struct ble_store_status_event *ev, void *arg)
  * again while it starts.) */
 static void forget_subscriptions(const ble_addr_t *peer)
 {
-    const uint16_t ours[] = {s_h_status, s_h_settings, s_h_command};
+    const uint16_t ours[] = {s_h_status, s_h_settings, s_h_command, s_h_log};
     for (size_t i = 0; i < sizeof ours / sizeof ours[0]; i++) {
         struct ble_store_key_cccd key = {.peer_addr = *peer, .chr_val_handle = ours[i]};
         int rc = ble_store_delete_cccd(&key);
@@ -415,10 +430,11 @@ static int on_settings_read(uint16_t conn, uint16_t attr, struct ble_gatt_access
     return os_mbuf_append(ctxt->om, b, sizeof b) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
 }
 
-static int on_command_write(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
+/* Commands and log requests. */
+static int on_write(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
-    (void)attr;
     (void)arg;
+    bool log = attr == s_h_log;
     link_t *l = find_link(conn);
     if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) {
         return BLE_ATT_ERR_UNLIKELY;
@@ -426,11 +442,12 @@ static int on_command_write(uint16_t conn, uint16_t attr, struct ble_gatt_access
     if (!l || !l->secured) {
         return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
     }
-    if (!(l->subs & SUB_COMMAND)) {
+    if (!(l->subs & (log ? SUB_LOG : SUB_COMMAND))) {
         return ATT_ERR_NOT_SUBSCRIBED; /* nobody would hear the answer */
     }
     uint8_t b[BLE_COMMAND_MAX_LEN];
     uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
+    _Static_assert(BLE_COMMAND_MIN_LEN == BLE_LOG_REQUEST_MIN_LEN, "one check for both");
     if (len < BLE_COMMAND_MIN_LEN) {
         return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN; /* no number to answer to */
     }
@@ -438,7 +455,7 @@ static int on_command_write(uint16_t conn, uint16_t attr, struct ble_gatt_access
     if (os_mbuf_copydata(ctxt->om, 0, len, b) != 0) {
         return BLE_ATT_ERR_UNLIKELY;
     }
-    s_cfg.on_command(l->id, b, len);
+    (log ? s_cfg.on_log_request : s_cfg.on_command)(l->id, b, len);
     return 0;
 }
 
@@ -463,13 +480,27 @@ static const struct ble_gatt_svc_def SERVICES[] = {
             },
             {
                 .uuid = &COMMAND_UUID.u,
-                .access_cb = on_command_write,
+                .access_cb = on_write,
                 .val_handle = &s_h_command,
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_NOTIFY |
+                         BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC,
+            },
+            {
+                .uuid = &LOG_UUID.u,
+                .access_cb = on_write,
+                .val_handle = &s_h_log,
                 .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_NOTIFY |
                          BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC,
             },
             {0},
         },
+    },
+    {
+        /* Empty, and must stay last. NimBLE reports the last service as ending at 0xffff
+         * whatever it holds, so ours would look unchanged after gaining a characteristic,
+         * and BlueZ would keep its old list. */
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,
+        .uuid = &END_UUID.u,
     },
     {0},
 };
@@ -551,6 +582,12 @@ static void on_deadline(struct ble_npl_event *ev)
     if (l->used && !l->secured && !s_window) {
         drop(l->handle, "not encrypted with a stored bond in time");
     }
+}
+
+static void on_changed(struct ble_npl_event *ev)
+{
+    (void)ev;
+    ble_svc_gatt_changed(0x0001, 0xffff);
 }
 
 static void on_clear(struct ble_npl_event *ev)
@@ -660,6 +697,7 @@ static void on_subscribe(uint16_t handle, uint16_t attr, bool on, bool ended)
     uint8_t sub = attr == s_h_status     ? SUB_STATUS
                   : attr == s_h_settings ? SUB_SETTINGS
                   : attr == s_h_command  ? SUB_COMMAND
+                  : attr == s_h_log      ? SUB_LOG
                                          : 0;
     link_t *l = !sub ? NULL : ended ? find_link(handle) : link_for(handle);
     if (!l) {
@@ -710,6 +748,17 @@ static int on_gap(struct ble_gap_event *ev, void *arg)
     case BLE_GAP_EVENT_SUBSCRIBE:
         on_subscribe(ev->subscribe.conn_handle, ev->subscribe.attr_handle,
                      ev->subscribe.cur_notify, ev->subscribe.reason == BLE_GAP_SUBSCRIBE_REASON_TERM);
+        publish();
+        break;
+    case BLE_GAP_EVENT_NOTIFY_TX:
+        /* The only indication we send is "the characteristics changed" (announce_layout) */
+        if (ev->notify_tx.indication && ev->notify_tx.status == BLE_HS_EDONE) {
+            ESP_LOGI(TAG, "Connection %u confirmed that the characteristics changed",
+                     ev->notify_tx.conn_handle);
+        } else if (ev->notify_tx.indication && ev->notify_tx.status != 0) {
+            ESP_LOGW(TAG, "Connection %u was not told that the characteristics changed: %d",
+                     ev->notify_tx.conn_handle, ev->notify_tx.status);
+        }
         break;
     case BLE_GAP_EVENT_REPEAT_PAIRING: {
         /* The device lost its side of the bond. Only inside the window: outside it the
@@ -773,7 +822,7 @@ void ble_store_config_init(void); /* NimBLE has no header for it */
 
 esp_err_t canopy_ble_start(const canopy_ble_cfg_t *cfg)
 {
-    ESP_RETURN_ON_FALSE(cfg && cfg->get_status && cfg->get_settings && cfg->on_command,
+    ESP_RETURN_ON_FALSE(cfg && cfg->get_status && cfg->get_settings && cfg->on_command && cfg->on_log_request,
                         ESP_ERR_INVALID_ARG, TAG, "callbacks missing");
     s_cfg = *cfg;
     s_results = xQueueCreate(RESULT_QUEUE_LEN, sizeof(result_t));
@@ -795,6 +844,7 @@ esp_err_t canopy_ble_start(const canopy_ble_cfg_t *cfg)
     struct ble_npl_eventq *q = nimble_port_get_dflt_eventq();
     ble_npl_event_init(&s_ev_open, on_open_window, NULL);
     ble_npl_event_init(&s_ev_clear, on_clear, NULL);
+    ble_npl_event_init(&s_ev_changed, on_changed, NULL);
     ble_npl_event_init(&s_ev_update, on_update, NULL);
     ble_npl_event_init(&s_ev_results, on_results, NULL);
     ble_npl_callout_init(&s_window_timer, q, on_close_window, NULL);
@@ -804,6 +854,11 @@ esp_err_t canopy_ble_start(const canopy_ble_cfg_t *cfg)
 
     ble_svc_gap_init();
     ble_svc_gatt_init();
+    /* The range sent with "the characteristics changed": all of them. NimBLE keeps in NVS
+     * which clients are still to be told, but the range only in RAM, and after a restart it
+     * told them 0-0: nothing changed (found with Windows, which then kept the old layout).
+     * Here, before the characteristics are registered, this sets the range and marks nobody. */
+    ble_svc_gatt_changed(0x0001, 0xffff);
     ESP_RETURN_ON_FALSE(ble_svc_gap_device_name_set(CANOPY_BLE_DEVICE_NAME) == 0, ESP_FAIL, TAG, "device name");
     ESP_RETURN_ON_FALSE(ble_gatts_count_cfg(SERVICES) == 0 && ble_gatts_add_svcs(SERVICES) == 0,
                         ESP_FAIL, TAG, "GATT service");
@@ -839,10 +894,57 @@ void canopy_ble_send_result(canopy_ble_client_t to, const uint8_t result[BLE_RES
     ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_ev_results);
 }
 
+/* The connection to send a client the log on; false if it has gone. NimBLE's calls below
+ * may be made from any task. A handle is given out again only to a later connection, which
+ * takes far longer to encrypt than the moment between this and the call. */
+static bool log_handle(canopy_ble_client_t id, uint16_t *handle)
+{
+    bool found = false;
+    portENTER_CRITICAL(&s_info_mux);
+    for (int i = 0; i < CANOPY_BLE_MAX_CONNS; i++) {
+        if (id != 0 && s_log_to[i].id == id) {
+            *handle = s_log_to[i].handle;
+            found = true;
+        }
+    }
+    portEXIT_CRITICAL(&s_info_mux);
+    return found;
+}
+
+canopy_ble_sent_t canopy_ble_send_log(canopy_ble_client_t to, const uint8_t *data, size_t len)
+{
+    uint16_t handle;
+    if (!log_handle(to, &handle)) {
+        return CANOPY_BLE_GONE;
+    }
+    if (os_msys_num_free() < LOG_KEEP_FREE) {
+        return CANOPY_BLE_FULL;
+    }
+    struct os_mbuf *om = ble_hs_mbuf_from_flat(data, (uint16_t)len);
+    int rc = om ? ble_gatts_notify_custom(handle, s_h_log, om) : BLE_HS_ENOMEM;
+    return rc == 0 ? CANOPY_BLE_SENT : rc == BLE_HS_ENOTCONN ? CANOPY_BLE_GONE : CANOPY_BLE_FULL;
+}
+
+uint16_t canopy_ble_mtu(canopy_ble_client_t client)
+{
+    uint16_t handle, mtu = 0;
+    if (log_handle(client, &handle)) {
+        mtu = ble_att_mtu(handle);
+    }
+    return mtu ? mtu : BLE_ATT_MTU_DFLT;
+}
+
 void canopy_ble_clear_bonds(void)
 {
     if (s_started) {
         ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_ev_clear);
+    }
+}
+
+void canopy_ble_tell_changed(void)
+{
+    if (s_started) {
+        ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_ev_changed);
     }
 }
 

@@ -1,7 +1,7 @@
 //! BLE transport to the Canopy C6, shared by `canopy-cli` and the tray app.
 //!
 //! Scanning, pairing, and a [`Session`] that follows Status and Settings and sends
-//! commands. The log follows in FW 5.4.
+//! commands and fetches the log into a [`LogStore`].
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -13,8 +13,10 @@ use futures::StreamExt;
 
 #[cfg(target_os = "windows")]
 pub mod diagnose;
+pub mod log_store;
 pub mod pairing;
 pub mod session;
+pub use log_store::LogStore;
 pub use session::{Event, Session};
 
 pub use btleplug;
@@ -38,6 +40,12 @@ pub enum Error {
     Timeout(&'static str),
     #[error("the device lacks a Canopy characteristic: is its firmware up to date?")]
     NoService,
+    #[error("log transfer failed: {0}")]
+    Log(String),
+    #[error("the log file: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("{} does not hold a Canopy log", .0.display())]
+    LogFile(std::path::PathBuf),
     #[error("the connection was lost")]
     Closed,
     #[error("unreadable message: {0}")]

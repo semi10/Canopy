@@ -21,10 +21,16 @@ static int cmd_ble(int argc, char **argv)
         printf("Clearing every bond: each device must pair again\n");
         return 0;
     }
+    if (argc == 2 && strcmp(argv[1], "changed") == 0) {
+        canopy_ble_tell_changed();
+        printf("Every bonded device is told, now or when it next connects\n");
+        return 0;
+    }
     if (argc != 1) {
         printf("usage:\n"
                "  ble            the connections, the pairing window and the bonds\n"
                "  ble pair       open the pairing window, as a triple press does\n"
+               "  ble changed    tell the bonded devices to look at the characteristics again\n"
                "  ble clear yes  delete every bond\n");
         return 1;
     }
@@ -51,7 +57,7 @@ esp_err_t cmd_ble_register(void)
 {
     static const esp_console_cmd_t cmd = {
         .command = "ble", .help = "Bluetooth: connections, bonds, pairing window",
-        .hint = "[pair | clear yes]", .func = cmd_ble,
+        .hint = "[pair | changed | clear yes]", .func = cmd_ble,
     };
     ESP_RETURN_ON_ERROR(esp_console_cmd_register(&cmd), TAG, "ble");
     return ESP_OK;

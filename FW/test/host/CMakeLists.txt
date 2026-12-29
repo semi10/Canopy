@@ -79,5 +79,10 @@ target_include_directories(test_ble_status PRIVATE ${FW}/components/ble/include)
 canopy_test(test_ble_command test_ble_command.c ${FW}/components/ble/ble_command.c)
 target_include_directories(test_ble_command PRIVATE ${FW}/components/ble/include)
 
+canopy_test(test_ble_log test_ble_log.c ${FW}/components/ble/ble_log.c
+            ${FW}/components/flashlog/flashlog_record.c)
+target_include_directories(test_ble_log PRIVATE ${FW}/components/ble/include
+                           ${FW}/components/flashlog/include)
+
 canopy_test(test_bond_list test_bond_list.c ${FW}/components/ble/bond_list.c)
 target_include_directories(test_bond_list PRIVATE ${FW}/components/ble/include)

@@ -15,8 +15,8 @@ typedef struct {
     uint32_t data;
 } watering_record_t;
 
-/* mv: the raw reading of the hourly or check sample the entry is about (0 if the
- * read failed); ignored for the other entries. */
-watering_record_t watering_log_record(const watering_log_t *e, uint16_t mv);
+/* sample: the reading of the hourly or check sample the entry is about
+ * (flashlog_sample_data); ignored for the other entries. */
+watering_record_t watering_log_record(const watering_log_t *e, uint32_t sample);
 
 flashlog_by_t watering_by_record(watering_by_t by);

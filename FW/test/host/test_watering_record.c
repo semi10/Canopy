@@ -5,10 +5,10 @@
 void setUp(void) {}
 void tearDown(void) {}
 
-static watering_record_t rec(watering_log_type_t t, watering_by_t by, uint16_t mv)
+static watering_record_t rec(watering_log_type_t t, watering_by_t by, uint32_t sample)
 {
     watering_log_t e = {.type = t, .by = by};
-    return watering_log_record(&e, mv);
+    return watering_log_record(&e, sample);
 }
 
 static void test_samples_carry_the_raw_reading_and_their_status(void)
@@ -31,6 +31,8 @@ static void test_samples_carry_the_raw_reading_and_their_status(void)
         flashlog_rec_t fr = {.type = r.type, .flags = r.flags};
         TEST_ASSERT_EQUAL(k[i].st, flashlog_status(&fr));
         TEST_ASSERT_EQUAL(0, r.flags & FLASHLOG_FLAG_UNSYNCED); /* the log adds it */
+        uint32_t with_pct = flashlog_sample_data(1645, 47);
+        TEST_ASSERT_EQUAL_UINT32(with_pct, rec(k[i].t, WATERING_BY_C6, with_pct).data);
     }
     TEST_ASSERT_EQUAL_UINT32(0, rec(WATERING_LOG_SAMPLE_BLOCKED, WATERING_BY_C6, 0).data); /* read failed */
 }

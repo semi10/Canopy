@@ -21,3 +21,6 @@ Host/src-tauri/gen/
 .idea/
 .DS_Store
 Thumbs.db
+
+# canopy-cli's copy of the C6's log
+canopy-log*.bin

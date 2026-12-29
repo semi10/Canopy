@@ -14,6 +14,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "leds.h"
+#include "log_transfer.h"
 #include "moisture_cal.h"
 #include "settings.h"
 
@@ -215,10 +216,12 @@ static void on_link(bool window_open, int connected)
 esp_err_t ble_app_start(void)
 {
     static const canopy_ble_cfg_t cfg = {.get_status = get_status, .get_settings = get_settings,
-                                         .on_command = on_command, .on_link = on_link};
+                                         .on_command = on_command,
+                                         .on_log_request = log_transfer_request, .on_link = on_link};
     s_jobs = xQueueCreate(COMMANDS_WAITING, sizeof(job_t));
     ESP_RETURN_ON_FALSE(s_jobs, ESP_ERR_NO_MEM, TAG, "command queue");
     ESP_RETURN_ON_FALSE(xTaskCreate(command_task, "ble_cmd", COMMAND_STACK, NULL, COMMAND_PRIO, NULL) == pdPASS,
                         ESP_ERR_NO_MEM, TAG, "command task");
+    ESP_RETURN_ON_ERROR(log_transfer_start(), TAG, "log transfer");
     return canopy_ble_start(&cfg);
 }

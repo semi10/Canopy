@@ -306,10 +306,36 @@ A short press (fault acknowledge) therefore acts about 0.4 s after release. Time
 - **One hook for changes**: the app task calls `canopy_ble_update()` whenever it publishes its status. The host task then compares Status and Settings with what it last sent, and notifies only a real change (`ble_status_same()`). Code that changes something outside the app task calls `app_refresh()` or `app_settings_changed()`.
 - **Subscriptions last for one connection.** NimBLE stores them with the bond and restores them on reconnecting. A client that then subscribes changes nothing, so NimBLE reports nothing and the first Status would not be sent. The firmware deletes the stored ones to its own characteristics when the link becomes encrypted, before NimBLE restores them. The standard *Service Changed* subscription stays.
 - **The first Status and Settings go out after NimBLE has confirmed the subscription**, not from inside its callback: BlueZ drops what arrives before the confirmation (found on the board).
-- **The layout number** (`GATT_LAYOUT`) goes up whenever a characteristic is added, removed or moved. At the first boot after that, the C6 tells bonded clients to look at its characteristics again.
+- **The layout number** (`GATT_LAYOUT`) goes up whenever a characteristic is added, removed or moved. At the first boot after that, the C6 tells bonded clients to look at its characteristics again. NimBLE keeps in NVS who is still to be told, but the range of handles that changed only in RAM, so the firmware sets that range at every start. Without this, a client that connected after another restart was told that nothing changed: Windows confirmed the message and kept using the 5.2 layout (found in the 5.3 Windows test).
+- **An empty service closes the list.** NimBLE reports the last service as ending at handle 0xFFFF, whatever it holds. BlueZ then sees the same range after a characteristic was added, takes the service as unchanged and keeps its old list (found on the board when the Log characteristic was added). With the empty service `d38200ff` after it, our service shows its real end.
+- **Looking again takes a client some seconds**, so the Host stays connected and tries again for up to 8 s when a characteristic is missing. `ble changed` on the console tells every bonded device again.
 - **A change of several settings** is checked as a whole, then its keys are written in an order where every step passes the rules, automatic watering off first and on last. If the flash fails halfway, the keys already written are put back.
 
 **Alternatives considered**:
 - **Run commands in the host task**: rejected. It would wait for the app task and for flash erases, holding up every connection.
 - **Each module notifies its own changes**: rejected. More calls to forget, and every module would depend on BLE.
 - **Send the first Status on reconnecting instead of on subscribing**: rejected. It can arrive before the client listens.
+
+---
+
+## ADR-013: Log transfer in firmware
+
+**Date**: 2026-12-28
+**Status**: Accepted (FW task 5.4)
+
+**Context**: A client can ask for the whole log, about 16 000 records, while Status, Settings and command answers must keep arriving, for it and for a second client.
+
+**Decision**:
+- **A task of its own** (`ble_log`, `main/log_transfer.c`) reads the flash and sends the batches, at a lower priority than the commands. The NimBLE host task only hands it the requests.
+- **One transfer per client, a batch each in turn**, so a long fetch by one doesn't hold up the other.
+- **Half of NimBLE's message buffers are kept free.** When a batch would go below that, the task waits 10 ms and tries again, so notifications and answers always find a buffer.
+- **`ble_log.c` is pure and PC-tested**; its example messages and record are also in the Host's tests.
+- **The % is worked out when a sample is written** (System ADR-013), in the app task, which has the reading and the calibration at hand.
+
+**Alternatives considered**:
+- **Send from the command task**: rejected. A stop command would wait for the whole transfer.
+- **Send from the NimBLE host task**: rejected. Flash reads would hold up both connections.
+
+**Consequences**: `GATT_LAYOUT` is 4: 3 added the Log characteristic, 4 the empty closing service.
+
+---

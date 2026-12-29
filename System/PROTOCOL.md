@@ -30,6 +30,10 @@
 | Command | `d3820004-79f4-4e49-aca7-f674ed03fcdc` | Write with response, Notify | Commands and settings changes; their results |
 | Log | `d3820005-79f4-4e49-aca7-f674ed03fcdc` | Write with response, Notify | Log requests; the records |
 
+An empty service, `d38200ff-79f4-4e49-aca7-f674ed03fcdc`, closes the list. Clients ignore it; it makes a new characteristic visible to clients that remember the old list (FW ADR-012).
+
+**After a firmware update** a bonded client may still know the old characteristics. The C6 tells it once to look again (*Service Changed*), which takes the client's system a few seconds: if a characteristic is missing, stay connected and look again for some seconds before giving up.
+
 **MTU:** the C6 asks for 256. Status needs an ATT MTU of at least 64 to fit a notification. A client left with less gets it cut short, and reads the characteristic instead. The other messages work at the minimum MTU of 23.
 
 **On connect** a client: encrypts, subscribes to all four, sets the time, reads Settings, then fetches the new log records. The C6 sends Status and Settings as soon as a client subscribes to them, so a fault raised while nobody was connected arrives at once. A client should still read both once after subscribing: when two programs on one computer share the connection, the C6 sees no new subscription for the second. Subscriptions last for one connection: the C6 forgets them when it ends, also for a bonded client.
@@ -158,7 +162,7 @@ A client that gets a code it doesn't know shows the number.
 | End (12 bytes) | u8 version; u8 number; u8 kind = 1; u8 code; u32 records sent; u32 newest sequence number held when the fetch ended |
 
 - Records come oldest first, with sequence numbers ≥ *from*. n is as many as fit: (MTU − 7) ÷ 16, so 15 at an MTU of 256 and 1 at the minimum of 23.
-- Each client has one transfer at a time. A new request ends the running one with code 19.
+- Each client has one transfer at a time. A new request ends the running one with code 19. A cancel gets no answer of its own: the end (code 19) of the transfer it stops is the answer, and with nothing running nothing comes. A malformed request doesn't stop a running transfer.
 - A gap in the sequence numbers means records lost on the C6, not in the transfer. The client checks each record's CRC and the count in the end message. After a broken connection it asks again from the last record it stored + 1.
 - **Is it still the same log?** A client that has records asks first from the last one it stored (sequence number L), not L + 1. If the first record that comes back is L and all 16 bytes match, the log goes on. If L reads differently, or the C6's newest is below L, it is a new log, fetched from 1 and kept apart (ADR-012). If L is no longer held or no longer reads, the log goes on with a gap.
 
