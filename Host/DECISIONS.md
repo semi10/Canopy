@@ -19,6 +19,8 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 | `tauri` / `tauri-build` | **2.13.1** / 2.8.1 | `Host/Cargo.toml` + `Cargo.lock` |
 | `tauri-cli` | **2.13.1** (same minor as `tauri`) | `cargo install tauri-cli --version 2.13.1 --locked`, when first needed |
 | `btleplug` | **0.13.6** | `Host/Cargo.toml` + `Cargo.lock` |
+| Node.js | **22.22.1** | `Host/ui/.node-version` (added 2026-12-30, ADR-004) |
+| Svelte / Vite / TypeScript | **5.64.0** / 8.4.6 / 6.0.3 | `Host/ui/package.json` + `package-lock.json`. TypeScript stays on 6 while `svelte-check` supports 7 only experimentally |
 | Plugins (Phase 7) | notification 2.8.1, autostart 2.7.0, single-instance 2.5.5 | added when used |
 
 `Cargo.lock` is committed. Versions change only deliberately, updating this table.
@@ -29,7 +31,7 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 - **Floating `stable` toolchain**: rejected. A Rust update could change builds without a commit.
 - **`btleplug` from git `master`**: rejected. Not reproducible; only if a needed fix (for example Windows pairing, Host 5.3) is unreleased.
 
-**Consequences**: The frontend is plain static HTML in `Host/ui/` with no npm build for now. Whether to use a JS framework is decided in the Phase 7 brainstorm.
+**Consequences**: The frontend started as plain static HTML; since Phase 7 it is built with npm (ADR-004).
 
 ---
 

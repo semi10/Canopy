@@ -1,0 +1,65 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f5f1, #1b201c);
+  --card: light-dark(#ffffff, #262c27);
+  --ink: light-dark(#1d2620, #e8ede8);
+  --muted: light-dark(#566159, #a5b0a7);
+  --line: light-dark(#dfe4dd, #3a423b);
+  --green: light-dark(#2c6e3f, #7cc48f);
+  --on-green: light-dark(#ffffff, #10210f);
+  --blue: light-dark(#1f5f99, #7db7ea);
+  --critical: light-dark(#b3261e, #ff9a91);
+  font: 14px/1.45 'Segoe UI', system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  /* An app, not a document. */
+  user-select: none;
+  cursor: default;
+}
+
+h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+p {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  font-weight: 600;
+  padding: 8px 18px;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+button.main {
+  color: var(--on-green);
+  background: var(--green);
+  border-color: transparent;
+}
+
+button:disabled {
+  opacity: 0.55;
+}
+
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.error {
+  color: var(--critical);
+}

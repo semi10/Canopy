@@ -21,4 +21,7 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-build.workspace = true
 
 [dependencies]
+canopy-ble.workspace = true
+serde.workspace = true
 tauri.workspace = true
+tokio.workspace = true

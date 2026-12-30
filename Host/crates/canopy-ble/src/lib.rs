@@ -31,6 +31,8 @@ pub enum Error {
     Ble(#[from] btleplug::Error),
     #[error("no Bluetooth adapter found")]
     NoAdapter,
+    #[error("Bluetooth is switched off on this computer")]
+    SwitchedOff,
     #[error("no Canopy C6 found")]
     NotFound,
     #[error("this computer is not paired with the C6")]
@@ -57,6 +59,29 @@ pub enum Error {
     Closed,
     #[error("unreadable message: {0}")]
     Decode(#[from] canopy_proto::DecodeError),
+}
+
+impl Error {
+    /// Neither btleplug nor bluez-async has an error of its own for Bluetooth being
+    /// switched off, so it is told by the system's text for it.
+    fn or_switched_off(self) -> Self {
+        let text = match &self {
+            Error::Ble(e) => e.to_string(),
+            Error::Scan(e) => e.clone(),
+            _ => return self,
+        };
+        // Windows: "The device is not ready for use", seen on Windows 11. Linux: BlueZ.
+        let signs = [
+            "0x800710DF",
+            "org.bluez.Error.NotReady",
+            "Resource Not Ready",
+        ];
+        if signs.iter().any(|s| text.contains(s)) {
+            Error::SwitchedOff
+        } else {
+            self
+        }
+    }
 }
 
 /// The C6's pairing window is a minute; pairing itself takes a few seconds.
@@ -282,4 +307,20 @@ async fn connect(p: &Peripheral) -> Result<()> {
         tokio::time::sleep(RETRY_DELAY).await;
     }
     Ok(p.discover_services().await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bluetooth_switched_off_is_recognised() {
+        // As Windows 11 reported it (Host task 7.3).
+        let text =
+            r#"Error { code: HRESULT(0x800710DF), message: "The device is not ready for use." }"#;
+        let off = Error::Ble(btleplug::Error::Other(text.into()));
+        assert!(matches!(off.or_switched_off(), Error::SwitchedOff));
+        let other = Error::Scan("something else".into());
+        assert!(matches!(other.or_switched_off(), Error::Scan(_)));
+    }
 }

@@ -342,8 +342,11 @@ dependencies = [
 name = "canopy-app"
 version = "0.1.0"
 dependencies = [
+ "canopy-ble",
+ "serde",
  "tauri",
  "tauri-build",
+ "tokio",
 ]
 
 [[package]]

@@ -4,13 +4,13 @@
   "version": "0.1.0",
   "identifier": "io.github.semi10.canopy",
   "build": {
-    "frontendDist": "../ui"
+    "frontendDist": "../ui/dist"
   },
   "app": {
     "windows": [
-      { "label": "main", "title": "Canopy", "width": 900, "height": 640 }
+      { "label": "main", "create": false, "title": "Canopy", "width": 380, "height": 480 }
     ],
-    "security": { "csp": "default-src 'self'" }
+    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost" }
   },
   "bundle": {
     "active": false,

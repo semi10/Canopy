@@ -5,6 +5,7 @@
 use std::convert::Infallible;
 use std::future::Future;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use btleplug::api::Peripheral as _;
@@ -114,9 +115,10 @@ enum Request {
 
 /// The handle to the link, which runs in the background until [`Link::stop`].
 pub struct Link {
-    requests: mpsc::Sender<Request>,
+    /// `None` once stopped: the worker ends when the last sender is gone.
+    requests: Mutex<Option<mpsc::Sender<Request>>>,
     state: watch::Receiver<Snapshot>,
-    task: JoinHandle<()>,
+    task: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Link {
@@ -138,11 +140,12 @@ impl Link {
             requests: incoming,
             state: state_out,
             pairing: None,
+            open_failures: 0,
         };
         Ok(Self {
-            requests,
+            requests: Mutex::new(Some(requests)),
             state,
-            task: tokio::spawn(worker.run()),
+            task: Mutex::new(Some(tokio::spawn(worker.run()))),
         })
     }
 
@@ -172,14 +175,22 @@ impl Link {
     }
 
     /// Close the connection and end.
-    pub async fn stop(self) {
-        drop(self.requests);
-        let _ = self.task.await;
+    pub async fn stop(&self) {
+        drop(lock(&self.requests).take());
+        let task = lock(&self.task).take();
+        if let Some(task) = task {
+            let _ = task.await;
+        }
     }
 
     async fn send(&self, r: Request) -> Result<()> {
-        self.requests.send(r).await.map_err(|_| Error::NotConnected)
+        let requests = lock(&self.requests).clone().ok_or(Error::NotConnected)?;
+        requests.send(r).await.map_err(|_| Error::NotConnected)
     }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The link was told to stop.
@@ -192,6 +203,8 @@ struct Worker<R: Radio> {
     state: watch::Sender<Snapshot>,
     /// A pairing asked for and not started yet.
     pairing: Option<(bool, oneshot::Sender<Result<()>>)>,
+    /// Failures in a row to connect to a C6 that is there.
+    open_failures: u32,
 }
 
 /// Wait for `work` while answering requests, which there is no connection for.
@@ -242,7 +255,6 @@ impl<R: Radio> Worker<R> {
     /// Look for the C6 and stay connected to it, again and again.
     async fn rounds(&mut self) -> std::result::Result<Infallible, Stopped> {
         let mut failures = 0;
-        let mut open_failures = 0;
         loop {
             self.wait(pause(failures)).await?;
             let peer = match self.look().await? {
@@ -272,16 +284,17 @@ impl<R: Radio> Worker<R> {
                 Ok(conn) => conn,
                 Err(e) => {
                     failures += 1;
-                    open_failures += 1;
+                    self.open_failures += 1;
+                    let refused = self.open_failures >= REFUSED_AFTER;
                     self.state.send_modify(|s| {
                         s.phase = Phase::Searching;
-                        s.refused = open_failures >= REFUSED_AFTER;
+                        s.refused = refused;
                         s.problem = Some(e.to_string());
                     });
                     continue;
                 }
             };
-            open_failures = 0;
+            self.open_failures = 0;
             let start = Instant::now();
             let ended = self.connected(conn).await;
             let e = ended?;
@@ -343,6 +356,8 @@ impl<R: Radio> Worker<R> {
         };
         Ok(match result {
             Ok(peer) => {
+                self.open_failures = 0;
+                self.state.send_modify(|s| s.refused = false);
                 let _ = reply.send(Ok(()));
                 Ok(peer)
             }
@@ -498,14 +513,14 @@ impl Radio for Bluetooth {
     async fn find(&mut self) -> Result<(Self::Peer, bool)> {
         let adapter = match self.adapter.take() {
             Some(a) => a,
-            None => crate::adapter().await?,
+            None => crate::adapter().await.map_err(Error::or_switched_off)?,
         };
         let found = crate::find_paired(&adapter, SEARCH).await;
         // After any other error, such as Bluetooth switched off, start with a new one.
         if matches!(found, Ok(_) | Err(Error::NotFound)) {
             self.adapter = Some(adapter);
         }
-        found
+        found.map_err(Error::or_switched_off)
     }
 
     async fn pair(&mut self, peer: &Self::Peer) -> Result<()> {
