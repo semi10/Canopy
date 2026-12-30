@@ -114,14 +114,18 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 ## Behaviour (Host)
 
 - Tauri 2 + Rust, BLE via `btleplug`. Ships as a portable `Canopy.exe` with no installer (Windows 11 includes WebView2).
-- Runs in the background from the system tray. Closing the window hides it to the tray. Autostart with Windows.
+- Runs in the background from the system tray ([Host ADR-005](../Host/DECISIONS.md)). A left click on the icon opens a small popup by the tray; a click elsewhere or Esc closes it. A right click opens a menu: Open, Log and settings, Quit. Closing a window never ends the app.
+- Starting with Windows: asked on the first run, changed later with a switch in Settings.
 - Tray icon:
   - **Normal:** Canopy tree-crown icon that fades from green toward yellow as moisture approaches critical (about 8 steps).
   - **Disconnected:** greyed out.
   - **Fault:** red "!".
   - **Tooltip:** exact values, for example "Soil 47 % · AC Cool 24 °C".
 - Windows toast notification on a fault and on the daily-limit warning ([ADR-011](DECISIONS.md)), including one found on reconnect. Nothing else toasts.
-- Window: moisture status, fault acknowledge, manual watering start/stop, settings, calibration, AC control panel, and a log viewer with a chart.
+- Popup: moisture status, fault acknowledge, manual watering start/stop, the automatic watering switch and the AC control panel. While disconnected it shows the last known values greyed out, with their time, and the controls are disabled.
+- Window: a log viewer with a chart, settings and calibration.
+- Pairs with the C6 itself, guiding the user through the triple press.
+- Light or dark, following Windows.
 - Sets the C6 clock on every connect.
 - Keeps its own copy of the log and fetches only the new records on each connect ([ADR-013](DECISIONS.md)).
 - Owns the AC state: stores the last state sent and always sends the full state.

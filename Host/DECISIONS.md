@@ -70,3 +70,47 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 - **WinRT directly for everything**: rejected for now. It would not run on Linux, where development happens.
 
 **Consequences**: The Windows code compiles from Linux (`cargo check --target x86_64-pc-windows-msvc`) but runs only on Windows. When the C6 refuses to pair, Windows reports only status 19 (failed), so the Host can't tell a closed window from another failure and asks the user to check the blue LED.
+
+---
+
+## ADR-004: Window contents in Svelte and TypeScript
+
+**Date**: 2026-12-30
+**Status**: Accepted (Phase 7 brainstorm, Semion's call)
+
+**Context**: Tauri shows its windows as web pages (System ADR-002). Host ADR-001 left open how those pages are written. The app needs a popup, settings, calibration steps and a log viewer with a chart, all showing values that change while they are open.
+
+**Decision**: Svelte 5 with TypeScript, built by Vite. The Rust side does all Bluetooth, log and settings work and sends the pages a ready state; the pages only show it and send commands back. npm packages are pinned by a committed `package-lock.json`, installed with `npm ci`.
+
+**Reasoning**: Svelte suits values that keep changing and compiles to little plain JavaScript, so the result is still a single `Canopy.exe`. TypeScript catches a wrong field name when building.
+
+**Alternatives considered**:
+- **Plain HTML and JavaScript**: rejected. No build step, but more code by hand for the live values and forms, with fewer mistakes caught early.
+- **React**: rejected. Heavier, with more code for the same screens.
+
+**Consequences**: Building the app needs Node.js here and in the Windows workflow. `canopy-cli` does not.
+
+---
+
+## ADR-005: A popup by the tray, and one larger window
+
+**Date**: 2026-12-30
+**Status**: Accepted (Phase 7 brainstorm, Semion's calls, chosen from mockups)
+
+**Context**: The app is used for a few seconds at a time: a look at the soil, a watering, an AC change. Settings, calibration and the log are used rarely.
+
+**Decision**:
+- **Popup:** a left click on the tray icon opens a small borderless window beside it with the daily controls: moisture, fault, watering, the automatic watering switch and the AC. A click elsewhere or Esc closes it.
+- **Window:** the log, settings and calibration are tabs of an ordinary window, opened from the popup or the tray menu.
+- **Theme:** both follow the Windows light or dark setting.
+- **Disconnected:** the last known values stay, greyed out and with their time; the controls are disabled.
+- **Autostart:** asked on the first run, with a switch in Settings. The exe is portable, so the stored path is corrected if it has moved.
+
+**Reasoning**: The popup puts daily use one click away. The larger window gives the chart and the settings the room they need.
+
+**Alternatives considered**:
+- **One window with a Home page and tabs**: simpler, one window to test, but a daily action takes longer.
+- **One window with a side menu**: rejected. Plant and AC would be on separate pages.
+- **Autostart on or off without asking**: rejected. On would act on a PC where the exe was only tried; off would miss faults after a restart.
+
+**Consequences**: The popup's position (taskbar side, display scaling, several screens) and its closing have to be checked on Windows. Its contents are first built in an ordinary window, which also runs on Linux.

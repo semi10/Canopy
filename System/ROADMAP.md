@@ -39,5 +39,5 @@ Phases 1 to 4 (FW) and the Host CLI can move in parallel once `PROTOCOL.md` has 
 | 4. Flash log and time | Done | 2026-12-27 | 2026-12-28 |
 | 5. BLE protocol | Done | 2026-12-28 | 2026-12-29 |
 | 6. IR AC control | Not started | | |
-| 7. Host app | Not started | | |
+| 7. Host app | In progress | 2026-12-30 | |
 | 8. Integration | Not started | | |
