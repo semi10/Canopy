@@ -7,7 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use btleplug::api::Peripheral as _;
 use btleplug::platform::Peripheral;
-use canopy_ble::{Event, LogStore, Session, btleplug, pairing};
+use canopy_ble::link::Bluetooth;
+use canopy_ble::{Event, Link, LogStore, Session, btleplug, pairing};
 use canopy_proto::command::Code;
 use canopy_proto::log::{Record, Time};
 use canopy_proto::status::{Flags, Pump};
@@ -99,6 +100,15 @@ enum Command {
         #[arg(long)]
         offline: bool,
     },
+    /// Stay connected as the tray app does, coming back after a lost connection, and show
+    /// what changes. Fetches the log too
+    Follow {
+        /// How long, in seconds
+        #[arg(default_value_t = 300)]
+        seconds: u64,
+        #[arg(short, long, default_value = "canopy-log.bin")]
+        file: PathBuf,
+    },
     /// Erase the log and start it again. Refused unless the log is unavailable
     ReformatLog,
 }
@@ -171,6 +181,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             show,
             offline,
         } => log(&file, show, offline).await,
+        Command::Follow { seconds, file } => follow_link(seconds, &file).await,
         Command::ReformatLog => send(Request::ReformatLog).await,
     }
 }
@@ -312,7 +323,7 @@ async fn log(file: &std::path::Path, show: usize, offline: bool) -> anyhow::Resu
     if !offline {
         let mut s = open().await?;
         let start = Instant::now();
-        let result = store.update(&mut s).await;
+        let result = store.update(&mut s, 0).await;
         s.close().await;
         let done = result?;
         if let Some(old) = done.old_log {
@@ -330,6 +341,43 @@ async fn log(file: &std::path::Path, show: usize, offline: bool) -> anyhow::Resu
     for r in store.newest(show)? {
         print_record(&r);
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn follow_link(seconds: u64, file: &std::path::Path) -> anyhow::Result<ExitCode> {
+    let link = Link::start(Bluetooth::default(), file)?;
+    let mut state = link.state();
+    let start = Instant::now();
+    let mut shown = None;
+    loop {
+        let s = state.borrow_and_update().clone();
+        let live = s.live.as_ref();
+        let line = format!(
+            "{:?}{}{}, moisture {} mV, pump {}, log to #{}",
+            s.phase,
+            if s.refused {
+                " (refused: pair again)"
+            } else {
+                ""
+            },
+            s.problem.map_or(String::new(), |p| format!(" ({p})")),
+            live.and_then(|l| l.status.millivolts)
+                .map_or("?".into(), |v| v.to_string()),
+            live.map_or("?".into(), |l| format!("{:?}", l.status.pump)),
+            s.log_newest,
+        );
+        if shown.as_ref() != Some(&line) {
+            println!("[{:7.1} s] {line}", start.elapsed().as_secs_f32());
+            shown = Some(line);
+        }
+        let end = start + Duration::from_secs(seconds);
+        match tokio::time::timeout_at(end, state.changed()).await {
+            Ok(changed) => changed?,
+            Err(_) => break,
+        }
+    }
+    link.stop().await;
+    println!("Closed.");
     Ok(ExitCode::SUCCESS)
 }
 

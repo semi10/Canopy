@@ -77,16 +77,17 @@ impl LogStore {
         })
     }
 
-    fn last_seq(&self) -> u32 {
+    /// The newest record's number; 0 = none.
+    pub fn last_seq(&self) -> u32 {
         self.last
             .as_ref()
             .and_then(Record::decode)
             .map_or(0, |r| r.seq)
     }
 
-    /// Fetch what is new on the C6 and add it. What arrived stays, even if the rest fails:
+    /// Fetch what is new on the C6, at most `max` records (0 = all), and add it. What arrived stays, even if the rest fails:
     /// the next fetch goes on from there.
-    pub async fn update(&mut self, session: &mut Session) -> Result<Fetched> {
+    pub async fn update(&mut self, session: &mut Session, max: u32) -> Result<Fetched> {
         let mut done = Fetched::default();
         if let Some(last) = self.last {
             let mut first = None;
@@ -102,7 +103,7 @@ impl LogStore {
         }
         let from = self.last_seq() + 1;
         session
-            .fetch_log(from, 0, |records| {
+            .fetch_log(from, max, |records| {
                 done.new += records.len() as u32;
                 self.append(records)
             })
@@ -111,7 +112,7 @@ impl LogStore {
         Ok(done)
     }
 
-    fn append(&mut self, records: &[RawRecord]) -> Result<()> {
+    pub(crate) fn append(&mut self, records: &[RawRecord]) -> Result<()> {
         if let Some(last) = records.last() {
             self.file.write_all(records.as_flattened())?;
             self.last = Some(*last);
