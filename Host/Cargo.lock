@@ -343,6 +343,7 @@ name = "canopy-app"
 version = "0.1.0"
 dependencies = [
  "canopy-ble",
+ "canopy-proto",
  "serde",
  "tauri",
  "tauri-build",

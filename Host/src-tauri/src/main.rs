@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use canopy_ble::link::Bluetooth;
 use canopy_ble::{Error, Link};
+use canopy_proto::command::{Change, Command};
+use serde::Deserialize;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindowBuilder};
 use view::{LinkView, sentence};
 
@@ -51,6 +53,37 @@ async fn retry(link: State<'_, TheLink>) -> Result<(), String> {
     Ok(())
 }
 
+/// What a page can ask the C6 to do.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(tag = "do", rename_all = "camelCase")]
+enum Action {
+    Acknowledge,
+    Water,
+    Stop,
+    Automatic { on: bool },
+    ClearSettingsReset,
+}
+
+/// Fails with the reason, in words, also when the C6 refused.
+#[tauri::command]
+async fn act(link: State<'_, TheLink>, action: Action) -> Result<(), String> {
+    let command = match action {
+        Action::Acknowledge => Command::Acknowledge,
+        Action::Water => Command::StartWatering,
+        Action::Stop => Command::StopPump,
+        Action::Automatic { on } => Command::ChangeSettings(Change {
+            automatic: Some(on),
+            ..Default::default()
+        }),
+        Action::ClearSettingsReset => Command::ClearSettingsReset,
+    };
+    let refusal = match link.get()?.command(command).await {
+        Ok(result) => result.refusal(),
+        Err(e) => Some(e.to_string()),
+    };
+    refusal.map_or(Ok(()), |why| Err(format!("{}.", sentence(&why))))
+}
+
 fn start_link(app: &AppHandle) -> Result<Link, String> {
     let folder = app
         .path()
@@ -74,7 +107,7 @@ fn start_link(app: &AppHandle) -> Result<Link, String> {
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![link_state, pair, retry])
+        .invoke_handler(tauri::generate_handler![link_state, pair, retry, act])
         .setup(|app| {
             let handle = app.handle().clone();
             // The link needs to be started from within the runtime.

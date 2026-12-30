@@ -5,9 +5,42 @@ import { listen } from '@tauri-apps/api/event'
 export interface LiveView {
   percent: number | null
   millivolts: number | null
-  /** When it arrived, in ms since 1970. */
+  /** When it arrived, in ms since 1970. The times below count from here. */
   at: number
+  flags: Flag[]
+  /** Why automatic watering is not ready; empty = ready. */
+  blockers: Blocker[]
+  pump: 'off' | 'automatic' | 'manual' | 'other'
+  pumpElapsedMs: number
+  pumpPlannedMs: number
+  nextHourlyS: number
+  checkS: number | null
+  automatic: boolean
+  critical: number
+  amountMl: number | null
 }
+
+export type Flag =
+  | 'notCalibrated'
+  | 'outOfRange'
+  | 'noReading'
+  | 'fault'
+  | 'limitWarning'
+  | 'settingsReset'
+  | 'logUnavailable'
+
+export type Blocker =
+  | 'off'
+  | 'noAmount'
+  | 'notCalibrated'
+  | 'outOfRange'
+  | 'fault'
+  | 'dailyLimit'
+  | 'busy'
+
+export type Action =
+  | { do: 'acknowledge' | 'water' | 'stop' | 'clearSettingsReset' }
+  | { do: 'automatic'; on: boolean }
 
 export interface LinkView {
   phase: 'searching' | 'notPaired' | 'connecting' | 'connected'
@@ -50,6 +83,22 @@ class LinkState {
       this.pairError = String(e)
     } finally {
       this.pairing = false
+    }
+  }
+
+  /** An action is on its way to the C6. */
+  acting = $state(false)
+  actError = $state<string | null>(null)
+
+  async act(action: Action) {
+    this.acting = true
+    this.actError = null
+    try {
+      await invoke('act', { action })
+    } catch (e) {
+      this.actError = String(e)
+    } finally {
+      this.acting = false
     }
   }
 

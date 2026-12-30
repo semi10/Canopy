@@ -1,19 +1,61 @@
 // Shows a page state in an ordinary browser, without the C6 or the Rust side:
 // /preview.html?state=<name>. Not part of Canopy.exe.
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
-import type { LinkView } from './lib/link.svelte'
+import type { LinkView, LiveView } from './lib/link.svelte'
 
 const base: LinkView = { phase: 'searching', refused: false, problem: null, logNewest: 0, live: null }
-const live = { percent: 72, millivolts: 1688, at: Date.now() - 20 * 60_000 }
+const live: LiveView = {
+  percent: 78,
+  millivolts: 1688,
+  at: Date.now(),
+  flags: [],
+  blockers: [],
+  pump: 'off',
+  pumpElapsedMs: 0,
+  pumpPlannedMs: 0,
+  nextHourlyS: 2700,
+  checkS: null,
+  automatic: true,
+  critical: 55,
+  amountMl: 30,
+}
+const home = (change: Partial<LiveView>): LinkView => ({
+  ...base,
+  phase: 'connected',
+  logNewest: 47,
+  live: { ...live, ...change },
+})
 const states: Record<string, LinkView> = {
   searching: base,
   bluetoothOff: { ...base, problem: 'Bluetooth is switched off on this computer' },
   notPaired: { ...base, phase: 'notPaired' },
   connecting: { ...base, phase: 'connecting' },
   refused: { ...base, refused: true, problem: 'Connecting took too long' },
-  connected: { ...base, phase: 'connected', logNewest: 47, live },
-  noPercent: { ...base, phase: 'connected', logNewest: 47, live: { ...live, percent: null } },
-  lost: { ...base, problem: 'The connection was lost', logNewest: 47, live },
+  home: home({}),
+  nearCritical: home({ percent: 58, automatic: false, blockers: ['off'] }),
+  watering: home({ pump: 'manual', pumpElapsedMs: 1000, pumpPlannedMs: 30_000, blockers: ['busy'] }),
+  soaking: home({ percent: 54, checkS: 800, blockers: ['busy'] }),
+  fault: home({ percent: 41, flags: ['fault'], blockers: ['fault', 'dailyLimit'] }),
+  dailyLimit: home({ percent: 52, flags: ['limitWarning'], blockers: ['dailyLimit'] }),
+  newBox: home({
+    percent: null,
+    millivolts: 1650,
+    flags: ['notCalibrated', 'settingsReset'],
+    blockers: ['off', 'noAmount', 'notCalibrated'],
+    automatic: false,
+    amountMl: null,
+  }),
+  noSensor: home({
+    percent: null,
+    millivolts: 3,
+    flags: ['notCalibrated', 'outOfRange', 'logUnavailable'],
+    blockers: ['notCalibrated', 'outOfRange'],
+  }),
+  lost: {
+    ...home({ at: Date.now() - 20 * 60_000 }),
+    phase: 'searching',
+    problem: 'The connection was lost',
+  },
 }
 
 const name = new URLSearchParams(location.search).get('state') ?? ''
@@ -23,9 +65,10 @@ if (state) {
   mockIPC(
     async (command) => {
       if (command === 'link_state') return state
+      if (command === 'act') throw 'The C6 is busy: try again.'
       if (command === 'pair') {
         await new Promise((r) => setTimeout(r, 2000))
-        throw 'Canopy did not accept the pairing.'
+        throw 'The Canopy box did not accept the pairing.'
       }
     },
     { shouldMockEvents: true },

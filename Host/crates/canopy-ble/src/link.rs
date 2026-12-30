@@ -62,6 +62,7 @@ pub enum Phase {
 pub struct Live {
     pub status: Status,
     pub settings: Settings,
+    /// When `status` arrived: its ages and times to go count from here.
     pub at: SystemTime,
 }
 
@@ -469,10 +470,14 @@ impl<R: Radio> Worker<R> {
                     .is_some_and(|l| l.status == status && l.settings == settings);
             if !same {
                 s.log_newest = log_newest;
+                let at = match &s.live {
+                    Some(l) if l.status == status => l.at,
+                    _ => SystemTime::now(),
+                };
                 s.live = Some(Live {
                     status,
                     settings,
-                    at: SystemTime::now(),
+                    at,
                 });
             }
             !same
