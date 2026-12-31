@@ -12,7 +12,7 @@ use canopy_ble::link::Bluetooth;
 use canopy_ble::{Error, Link};
 use canopy_proto::command::{Change, Command};
 use serde::Deserialize;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 use view::{LinkView, sentence};
 
 /// How long quitting waits for the connection to close, so the C6 has the place free.
@@ -55,13 +55,28 @@ async fn retry(link: State<'_, TheLink>) -> Result<(), String> {
 
 /// What a page can ask the C6 to do.
 #[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(tag = "do", rename_all = "camelCase")]
+#[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
 enum Action {
     Acknowledge,
     Water,
     Stop,
-    Automatic { on: bool },
+    Automatic {
+        on: bool,
+    },
+    /// Only the ones given change.
+    Settings {
+        critical: Option<u8>,
+        amount_ml: Option<u16>,
+        flow_dml: Option<u16>,
+        soak_min: Option<u16>,
+        per_day: Option<u8>,
+    },
+    Calibrate {
+        wet: bool,
+    },
+    FlowRun,
     ClearSettingsReset,
+    ReformatLog,
 }
 
 /// Fails with the reason, in words, also when the C6 refused.
@@ -75,13 +90,49 @@ async fn act(link: State<'_, TheLink>, action: Action) -> Result<(), String> {
             automatic: Some(on),
             ..Default::default()
         }),
+        Action::Settings {
+            critical,
+            amount_ml,
+            flow_dml,
+            soak_min,
+            per_day,
+        } => Command::ChangeSettings(Change {
+            automatic: None,
+            critical_pct: critical,
+            amount_ml,
+            flow_dml,
+            soak_min,
+            per_day,
+        }),
+        Action::Calibrate { wet } => Command::Calibrate { wet },
+        Action::FlowRun => Command::FlowRun,
         Action::ClearSettingsReset => Command::ClearSettingsReset,
+        Action::ReformatLog => Command::ReformatLog,
     };
     let refusal = match link.get()?.command(command).await {
         Ok(result) => result.refusal(),
         Err(e) => Some(e.to_string()),
     };
     refusal.map_or(Ok(()), |why| Err(format!("{}.", sentence(&why))))
+}
+
+/// Open the larger window, or bring it to the front. Async: on Windows a window cannot be
+/// made from within an ordinary command.
+#[tauri::command]
+async fn open_window(app: AppHandle) -> Result<(), String> {
+    let show = || -> tauri::Result<()> {
+        if let Some(window) = app.get_webview_window("window") {
+            window.unminimize()?;
+            return window.set_focus();
+        }
+        WebviewWindowBuilder::new(&app, "window", WebviewUrl::default())
+            .title("Canopy: settings")
+            .inner_size(620.0, 600.0)
+            .min_inner_size(420.0, 400.0)
+            .build()?;
+        Ok(())
+    };
+    show().map_err(|e| sentence(&e.to_string()))
 }
 
 fn start_link(app: &AppHandle) -> Result<Link, String> {
@@ -107,7 +158,13 @@ fn start_link(app: &AppHandle) -> Result<Link, String> {
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![link_state, pair, retry, act])
+        .invoke_handler(tauri::generate_handler![
+            link_state,
+            pair,
+            retry,
+            act,
+            open_window
+        ])
         .setup(|app| {
             let handle = app.handle().clone();
             // The link needs to be started from within the runtime.
@@ -130,4 +187,43 @@ fn main() {
                 });
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pages_actions_are_understood() {
+        // As `Action` in `ui/src/lib/link.svelte.ts` writes them.
+        let read = |s: &str| serde_json::from_str::<Action>(s).unwrap();
+        assert!(matches!(
+            read(r#"{"do":"settings","amountMl":100,"flowDml":25}"#),
+            Action::Settings {
+                critical: None,
+                amount_ml: Some(100),
+                flow_dml: Some(25),
+                soak_min: None,
+                per_day: None
+            }
+        ));
+        assert!(matches!(
+            read(r#"{"do":"calibrate","wet":true}"#),
+            Action::Calibrate { wet: true }
+        ));
+        assert!(matches!(
+            read(r#"{"do":"automatic","on":true}"#),
+            Action::Automatic { on: true }
+        ));
+        for name in [
+            "acknowledge",
+            "water",
+            "stop",
+            "flowRun",
+            "clearSettingsReset",
+            "reformatLog",
+        ] {
+            read(&format!(r#"{{"do":"{name}"}}"#));
+        }
+    }
 }

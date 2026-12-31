@@ -26,3 +26,6 @@ canopy-proto.workspace = true
 serde.workspace = true
 tauri.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

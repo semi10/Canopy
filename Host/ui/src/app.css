@@ -23,6 +23,12 @@ body {
   cursor: default;
 }
 
+h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
 h1 {
   margin: 0;
   font-size: 20px;
@@ -49,7 +55,33 @@ button.main {
   border-color: transparent;
 }
 
+button.big {
+  height: 44px;
+  font-size: 15px;
+  border-radius: 8px;
+}
+
+button.stop {
+  color: var(--critical);
+  border-color: var(--critical);
+}
+
 button:disabled {
+  opacity: 0.55;
+}
+
+input {
+  box-sizing: border-box;
+  width: 70px;
+  padding: 6px 8px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--off);
+  border-radius: 6px;
+}
+
+input:disabled {
   opacity: 0.55;
 }
 

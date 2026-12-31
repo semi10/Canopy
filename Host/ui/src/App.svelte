@@ -1,11 +1,14 @@
 <script lang="ts">
   import { link } from './lib/link.svelte'
+  import { getCurrentWindow } from '@tauri-apps/api/window'
+  import BigWindow from './BigWindow.svelte'
   import Home from './Home.svelte'
   import Looking from './Looking.svelte'
   import Pairing from './Pairing.svelte'
 
   void link.start()
 
+  const popup = getCurrentWindow().label === 'main'
   const view = $derived(link.view)
 </script>
 
@@ -16,6 +19,8 @@
   {:else if view}
     {#if link.pairing || view.phase === 'notPaired' || view.refused}
       <Pairing again={view.refused} />
+    {:else if view.live && !popup}
+      <BigWindow {view} live={view.live} />
     {:else if view.live}
       <Home {view} live={view.live} />
     {:else}

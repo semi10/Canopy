@@ -18,6 +18,19 @@ export interface LiveView {
   automatic: boolean
   critical: number
   amountMl: number | null
+  /** In 0.1 ml/s. */
+  flowDml: number
+  soakMin: number
+  perDay: number
+  dryMv: number | null
+  wetMv: number | null
+  /** The last calibration the C6 finished; the number changes with each. */
+  calibration: {
+    number: number
+    refusal: string | null
+    millivolts: number | null
+    spreadMv: number
+  }
 }
 
 export type Flag =
@@ -28,6 +41,7 @@ export type Flag =
   | 'limitWarning'
   | 'settingsReset'
   | 'logUnavailable'
+  | 'calibrating'
 
 export type Blocker =
   | 'off'
@@ -39,8 +53,19 @@ export type Blocker =
   | 'busy'
 
 export type Action =
-  | { do: 'acknowledge' | 'water' | 'stop' | 'clearSettingsReset' }
+  | { do: 'acknowledge' | 'water' | 'stop' | 'flowRun' | 'clearSettingsReset' | 'reformatLog' }
   | { do: 'automatic'; on: boolean }
+  | { do: 'calibrate'; wet: boolean }
+  | ({ do: 'settings' } & SettingsChange)
+
+/** Only the ones given change. */
+export interface SettingsChange {
+  critical?: number
+  amountMl?: number
+  flowDml?: number
+  soakMin?: number
+  perDay?: number
+}
 
 export interface LinkView {
   phase: 'searching' | 'notPaired' | 'connecting' | 'connected'
@@ -88,15 +113,15 @@ class LinkState {
 
   /** An action is on its way to the C6. */
   acting = $state(false)
-  actError = $state<string | null>(null)
 
-  async act(action: Action) {
+  /** Returns why it did not work, or null. */
+  async act(action: Action): Promise<string | null> {
     this.acting = true
-    this.actError = null
     try {
       await invoke('act', { action })
+      return null
     } catch (e) {
-      this.actError = String(e)
+      return String(e)
     } finally {
       this.acting = false
     }

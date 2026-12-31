@@ -1,8 +1,11 @@
 <script lang="ts">
   // The daily controls. The AC joins them in task 7.5.
+  import { invoke } from '@tauri-apps/api/core'
   import Gauge from './Gauge.svelte'
   import Notice from './Notice.svelte'
-  import { link, type Blocker, type LinkView, type LiveView } from './lib/link.svelte'
+  import Offline from './Offline.svelte'
+  import PumpRun from './PumpRun.svelte'
+  import { link, type Action, type Blocker, type LinkView, type LiveView } from './lib/link.svelte'
 
   const { view, live }: { view: LinkView; live: LiveView } = $props()
 
@@ -13,9 +16,6 @@
   /** `s` seconds after the values arrived, as a time of day. */
   const clock = (s: number) =>
     new Date(live.at + s * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  const from = $derived(
-    new Date(live.at).toLocaleString([], { weekday: 'long', hour: '2-digit', minute: '2-digit' }),
-  )
 
   const noValue = $derived(
     has.has('outOfRange')
@@ -38,30 +38,14 @@
     live.automatic ? live.blockers.map((b) => REASONS[b]).filter((r) => r !== undefined) : [],
   )
 
-  // The C6 sends no status while the pump runs, so its time is counted here.
-  const running = $derived(live.pump !== 'off')
-  let now = $state(Date.now())
-  $effect(() => {
-    if (!running || !connected) return
-    now = Date.now()
-    const timer = setInterval(() => (now = Date.now()), 200)
-    return () => clearInterval(timer)
-  })
-  const progress = $derived(
-    live.pumpPlannedMs === 0
-      ? 0
-      : Math.min(1, Math.max(0, (live.pumpElapsedMs + now - live.at) / live.pumpPlannedMs)),
-  )
-  const secondsLeft = $derived(Math.ceil(((1 - progress) * live.pumpPlannedMs) / 1000))
+  let error = $state<string | null>(null)
+  async function act(action: Action) {
+    error = null
+    error = await link.act(action)
+  }
 </script>
 
-{#if !connected}
-  <p class="offline" role="status">
-    <strong>{view.phase === 'connecting' ? 'Connecting…' : 'Not connected.'}</strong>
-    Last values: {from}.
-    {#if view.problem}{view.problem}.{/if}
-  </p>
-{/if}
+<Offline {view} {live} />
 
 {#if has.has('fault')}
   <Notice
@@ -69,7 +53,7 @@
     title="Watering did not work"
     button="I have checked it"
     {disabled}
-    onclick={() => link.act({ do: 'acknowledge' })}
+    onclick={() => act({ do: 'acknowledge' })}
   >
     Check the water tank, the tube and the sensor. Automatic watering waits until you confirm.
   </Notice>
@@ -84,7 +68,7 @@
     title="Canopy has no settings"
     button="OK"
     {disabled}
-    onclick={() => link.act({ do: 'clearSettingsReset' })}
+    onclick={() => act({ do: 'clearSettingsReset' })}
   >
     It is new, or its settings were lost. Set the watering amount and calibrate the sensor.
   </Notice>
@@ -119,7 +103,7 @@
     aria-checked={live.automatic}
     aria-labelledby="automatic"
     {disabled}
-    onclick={() => link.act({ do: 'automatic', on: !live.automatic })}
+    onclick={() => act({ do: 'automatic', on: !live.automatic })}
   >
     <span></span>
   </button>
@@ -128,20 +112,13 @@
   <p class="muted">On, but it cannot water yet: {waiting.join(', ')}.</p>
 {/if}
 
-{#if running}
-  <div class="run">
-    <span role="status">{live.pump === 'automatic' ? 'Watering automatically' : 'Watering'}</span>
-    {#if connected}<span class="muted">{secondsLeft} s left</span>{/if}
-  </div>
-  <progress value={connected ? progress : 0} aria-label="Watering"></progress>
-  <button class="big stop" disabled={!connected} onclick={() => link.act({ do: 'stop' })}>
-    Stop watering
-  </button>
+{#if live.pump !== 'off'}
+  <PumpRun {live} {connected} onstop={() => act({ do: 'stop' })} />
 {:else}
   <button
     class="big main"
     disabled={disabled || live.amountMl === null}
-    onclick={() => link.act({ do: 'water' })}
+    onclick={() => act({ do: 'water' })}
   >
     {live.amountMl === null ? 'Water' : `Water ${live.amountMl} ml`}
   </button>
@@ -150,17 +127,13 @@
   {/if}
 {/if}
 
-{#if link.actError}
-  <p class="error" role="alert">{link.actError}</p>
+{#if error}
+  <p class="error" role="alert">{error}</p>
 {/if}
 
-<style>
-  .offline {
-    padding: 8px 12px;
-    background: var(--line);
-    border-radius: 8px;
-  }
+<footer><button onclick={() => invoke('open_window')}>Settings</button></footer>
 
+<style>
   .values {
     display: flex;
     align-items: center;
@@ -180,8 +153,7 @@
     gap: 4px;
   }
 
-  .switch-row,
-  .run {
+  .switch-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -213,32 +185,8 @@
     transform: translateX(20px);
   }
 
-  .big {
-    height: 44px;
-    font-size: 15px;
-    border-radius: 8px;
-  }
-
-  .stop {
-    color: var(--critical);
-    border-color: var(--critical);
-  }
-
-  progress {
-    width: 100%;
-    height: 8px;
-    appearance: none;
-    border: 0;
-    border-radius: 4px;
-    overflow: hidden;
-    background: var(--line);
-  }
-
-  progress::-webkit-progress-bar {
-    background: var(--line);
-  }
-
-  progress::-webkit-progress-value {
-    background: var(--blue);
+  footer {
+    margin-top: auto;
+    display: grid;
   }
 </style>

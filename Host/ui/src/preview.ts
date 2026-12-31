@@ -1,5 +1,5 @@
 // Shows a page state in an ordinary browser, without the C6 or the Rust side:
-// /preview.html?state=<name>. Not part of Canopy.exe.
+// /preview.html?state=<name>, with &window for the larger window. Not part of Canopy.exe.
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import type { LinkView, LiveView } from './lib/link.svelte'
 
@@ -18,6 +18,12 @@ const live: LiveView = {
   automatic: true,
   critical: 55,
   amountMl: 30,
+  flowDml: 100,
+  soakMin: 15,
+  perDay: 1,
+  dryMv: null,
+  wetMv: 1645,
+  calibration: { number: 0, refusal: null, millivolts: null, spreadMv: 0 },
 }
 const home = (change: Partial<LiveView>): LinkView => ({
   ...base,
@@ -58,10 +64,11 @@ const states: Record<string, LinkView> = {
   },
 }
 
-const name = new URLSearchParams(location.search).get('state') ?? ''
+const query = new URLSearchParams(location.search)
+const name = query.get('state') ?? ''
 const state = states[name]
 if (state) {
-  mockWindows('main')
+  mockWindows(query.has('window') ? 'window' : 'main')
   mockIPC(
     async (command) => {
       if (command === 'link_state') return state
@@ -79,7 +86,11 @@ if (state) {
     const a = document.createElement('a')
     a.href = `?state=${s}`
     a.textContent = s
-    a.style.display = 'block'
-    document.body.append(a)
+    const w = document.createElement('a')
+    w.href = `?state=${s}&window`
+    w.textContent = 'window'
+    const line = document.createElement('p')
+    line.append(a, ' ', w)
+    document.body.append(line)
   }
 }

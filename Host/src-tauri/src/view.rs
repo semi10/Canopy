@@ -3,6 +3,7 @@
 use std::time::UNIX_EPOCH;
 
 use canopy_ble::link::{Live, Phase, Snapshot};
+use canopy_proto::command::Code;
 use canopy_proto::status::{Flags, Pump};
 use serde::Serialize;
 
@@ -34,10 +35,28 @@ struct LiveView {
     automatic: bool,
     critical: u8,
     amount_ml: Option<u16>,
+    /// In 0.1 ml/s.
+    flow_dml: u16,
+    soak_min: u16,
+    per_day: u8,
+    dry_mv: Option<u16>,
+    wet_mv: Option<u16>,
+    /// The last calibration the C6 finished; the number changes with each.
+    calibration: CalibrationView,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CalibrationView {
+    number: u8,
+    /// Why it was refused; `None`: it was not.
+    refusal: Option<String>,
+    millivolts: Option<u16>,
+    spread_mv: u16,
 }
 
 /// The names of the flags the pages show.
-const FLAGS: [(u16, &str); 7] = [
+const FLAGS: [(u16, &str); 8] = [
     (Flags::NOT_CALIBRATED, "notCalibrated"),
     (Flags::OUT_OF_RANGE, "outOfRange"),
     (Flags::NO_READING, "noReading"),
@@ -45,6 +64,7 @@ const FLAGS: [(u16, &str); 7] = [
     (Flags::LIMIT_WARNING, "limitWarning"),
     (Flags::SETTINGS_RESET, "settingsReset"),
     (Flags::LOG_UNAVAILABLE, "logUnavailable"),
+    (Flags::CAL_RUNNING, "calibrating"),
 ];
 
 /// The names of the blockers, by bit (`System/PROTOCOL.md`, Not ready).
@@ -92,6 +112,17 @@ impl From<&Live> for LiveView {
             automatic: se.automatic,
             critical: se.critical_pct,
             amount_ml: se.amount_ml,
+            flow_dml: se.flow_dml,
+            soak_min: se.soak_min,
+            per_day: se.per_day,
+            dry_mv: se.dry_mv,
+            wet_mv: se.wet_mv,
+            calibration: CalibrationView {
+                number: st.cal_count,
+                refusal: (st.cal_code != 0).then(|| sentence(&Code(st.cal_code).text())),
+                millivolts: st.cal_mv,
+                spread_mv: st.cal_spread_mv,
+            },
         }
     }
 }
