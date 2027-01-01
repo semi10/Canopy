@@ -201,7 +201,7 @@ fn started(app: &AppHandle, arguments: &[String]) {
     } else if !has(startup::ARGUMENT) {
         // Started by hand: without it nothing would seem to happen, as Windows keeps new
         // tray icons out of sight.
-        popup::open(app);
+        popup::open_at_start(app);
     }
 }
 
@@ -292,7 +292,7 @@ fn main() {
         .on_window_event(|window, event| {
             if window.label() == popup::LABEL {
                 match event {
-                    WindowEvent::Focused(false) => popup::close(window.app_handle()),
+                    WindowEvent::Focused(false) => popup::left(window.app_handle()),
                     WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
                         popup::close(window.app_handle());

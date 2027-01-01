@@ -104,7 +104,7 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 **Decision**:
 - **Popup:** a left click on the tray icon opens a small borderless window beside it with the daily controls: moisture, fault, watering, the automatic watering switch and the AC. A click elsewhere or Esc closes it.
 - **Window:** the log, settings and calibration are tabs of an ordinary window, opened from the popup or the tray menu.
-- **Starting Canopy by hand** opens the popup, also when it already runs: Windows keeps new tray icons out of sight, so otherwise nothing would seem to happen (added in task 7.2).
+- **Starting Canopy by hand** opens the popup, also when it already runs: Windows keeps new tray icons out of sight, so otherwise nothing would seem to happen (added in task 7.2). For the first 5 s after that, losing the focus does not close it, as on Windows it can lose it while starting (task 7.7).
 - **Theme:** both follow the Windows light or dark setting.
 - **Disconnected:** the last known values stay, greyed out and with their time; the controls are disabled.
 - **Autostart:** asked on the first run, with a switch in Settings. The exe is portable, so the stored path is corrected if it has moved.
