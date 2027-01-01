@@ -6,6 +6,7 @@
   import Home from './Home.svelte'
   import Looking from './Looking.svelte'
   import Pairing from './Pairing.svelte'
+  import StartupQuestion from './StartupQuestion.svelte'
 
   void link.start()
 
@@ -19,12 +20,18 @@
     if (popup && height > 0) void invoke('fit_popup', { height: height + 1 })
   })
 
+  // Until then it stays open after a start of Canopy, whatever takes the focus.
+  function used() {
+    if (popup) void invoke('popup_used')
+  }
+
   function onkeydown(event: KeyboardEvent) {
+    used()
     if (popup && event.key === 'Escape') void invoke('close_popup')
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onpointerdown={used} />
 
 <main class={{ popup }} bind:offsetHeight={height}>
   {#if link.broken}
@@ -38,6 +45,8 @@
         <Looking {view} />
       {/if}
     {/snippet}
+    <!-- One thing at a time: after the pairing. -->
+    {#if popup && !pairing}<StartupQuestion />{/if}
     {#if !popup}
       <BigWindow {view} live={pairing ? null : view.live} {instead} />
     {:else if view.live && !pairing}

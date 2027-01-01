@@ -104,7 +104,7 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 **Decision**:
 - **Popup:** a left click on the tray icon opens a small borderless window beside it with the daily controls: moisture, fault, watering, the automatic watering switch and the AC. A click elsewhere or Esc closes it.
 - **Window:** the log, settings and calibration are tabs of an ordinary window, opened from the popup or the tray menu.
-- **Starting Canopy by hand** opens the popup, also when it already runs: Windows keeps new tray icons out of sight, so otherwise nothing would seem to happen (added in task 7.2). For the first 5 s after that, losing the focus does not close it, as on Windows it can lose it while starting (task 7.7).
+- **Starting Canopy by hand** opens the popup, also when it already runs: Windows keeps new tray icons out of sight, so otherwise nothing would seem to happen (added in task 7.2). Opened that way it stays until the user has clicked or typed in it, as on Windows it can lose the focus by itself after a start (task 7.7); the tray icon and Esc close it at any time.
 - **Theme:** both follow the Windows light or dark setting.
 - **Disconnected:** the last known values stay, greyed out and with their time; the controls are disabled.
 - **Autostart:** asked on the first run, with a switch in Settings. The exe is portable, so the stored path is corrected if it has moved.
@@ -156,7 +156,7 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 - **Known to Windows:** at every start the app enters its name and icon under `HKCU\Software\Classes\AppUserModelId\io.github.semi10.canopy`, for this user only and without admin rights. The icon is a file beside the log copy.
 - **Once per problem:** a notification comes when a flag goes up, not with every Status. A short loss of the connection does not repeat it. After more than an hour without the C6, or a restart of the app, a problem still there counts as new.
 - **A click on the notification** opens the popup, where the fault is confirmed.
-- **Starting with Windows:** the `autostart` plugin's entry in the user's `Run` key, with `--autostart`, which keeps the popup closed. The popup asks once, when it first shows the C6's values; the answer is in `settings.json` beside the log copy. At every start an entry that is on is written again with the exe's present path. One switched off in the Task Manager counts as off and is left alone.
+- **Starting with Windows:** the `autostart` plugin's entry in the user's `Run` key, with `--autostart`, which keeps the popup closed. The popup asks once, on the first run, also while it is still looking for the C6 (but not during the pairing); the answer is in `settings.json` beside the log copy. At every start an entry that is on is written again with the exe's present path. One switched off in the Task Manager counts as off and is left alone.
 - **`Canopy.exe --test-toast`** shows a test notification, also from the running app.
 
 **Reasoning**: A fault can be confirmed with the C6's button while the PC sleeps and come back before it wakes, which looks the same as one that never went away; the hour covers that, and repeats an unsolved problem once each morning. A real fault needs a failed watering, so without the test option nobody would know whether Windows shows the notifications until one is needed.

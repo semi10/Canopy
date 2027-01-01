@@ -188,6 +188,12 @@ async fn fit_popup(app: AppHandle, height: f64) {
     popup::fit(&app, height);
 }
 
+/// The user clicked or typed in the popup.
+#[tauri::command]
+async fn popup_used(app: AppHandle) {
+    popup::used(&app);
+}
+
 #[tauri::command]
 async fn close_popup(app: AppHandle) {
     popup::close(&app);
@@ -262,6 +268,7 @@ fn main() {
             open_window,
             fit_popup,
             close_popup,
+            popup_used,
             startup::autostart,
             startup::set_autostart
         ])

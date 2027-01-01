@@ -18,10 +18,6 @@ const MARGIN: f64 = 12.0;
 /// soon after means "close", not "open again".
 const SAME_PRESS: Duration = Duration::from_millis(300);
 
-/// For this long after Canopy was started, the popup stays although it loses the focus:
-/// the page takes the focus while it loads, and Explorer may take it back (seen on Windows 11).
-const SETTLING: Duration = Duration::from_secs(5);
-
 pub struct Popup(Mutex<Inner>);
 
 struct Inner {
@@ -30,8 +26,8 @@ struct Inner {
     /// The middle of the tray icon when it was last clicked.
     icon: Option<PhysicalPosition<f64>>,
     closed: Option<Instant>,
-    /// When starting Canopy opened it.
-    started: Option<Instant>,
+    /// Losing the focus does not close it.
+    stays: bool,
     /// The press under way began with the popup open.
     closing: bool,
 }
@@ -42,7 +38,7 @@ impl Default for Popup {
             height: 480.0,
             icon: None,
             closed: None,
-            started: None,
+            stays: false,
             closing: false,
         }))
     }
@@ -92,22 +88,24 @@ pub fn open(app: &AppHandle) {
     }
 }
 
-/// Open it because Canopy was started, or started again.
+/// Open it because Canopy was started, or started again. On Windows it can lose the focus
+/// then without the user doing anything, so it stays until they have used it.
 pub fn open_at_start(app: &AppHandle) {
-    inner(app).started = Some(Instant::now());
+    inner(app).stays = true;
     open(app);
 }
 
-/// It lost the focus. If it stays, the tray icon, Esc or the next loss closes it.
-pub fn left(app: &AppHandle) {
-    let started = inner(app).started;
-    if !settling(started, Instant::now()) {
-        close(app);
-    }
+/// The user clicked or typed in it.
+pub fn used(app: &AppHandle) {
+    inner(app).stays = false;
 }
 
-fn settling(started: Option<Instant>, now: Instant) -> bool {
-    started.is_some_and(|at| now.duration_since(at) < SETTLING)
+/// It lost the focus.
+pub fn left(app: &AppHandle) {
+    let stays = inner(app).stays;
+    if !stays {
+        close(app);
+    }
 }
 
 pub fn close(app: &AppHandle) {
@@ -116,7 +114,7 @@ pub fn close(app: &AppHandle) {
     }
     let mut inner = inner(app);
     inner.closed = Some(Instant::now());
-    inner.started = None;
+    inner.stays = false;
 }
 
 /// Its contents are now this high.
@@ -206,17 +204,6 @@ mod tests {
         let icon = icon.map(|(x, y)| PhysicalPosition::new(x, y));
         let (size, place) = beside(icon, height, scale, area);
         ((size.width, size.height), (place.x, place.y))
-    }
-
-    #[test]
-    fn it_stays_while_canopy_starts() {
-        let start = Instant::now();
-        let after = |ms| start + Duration::from_millis(ms);
-        assert!(settling(Some(start), after(0)));
-        assert!(settling(Some(start), after(4_900)));
-        assert!(!settling(Some(start), after(5_000)));
-        // Opened with the icon or the menu.
-        assert!(!settling(None, start));
     }
 
     #[test]

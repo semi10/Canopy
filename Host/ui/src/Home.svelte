@@ -7,7 +7,6 @@
   import PumpRun from './PumpRun.svelte'
   import Switch from './Switch.svelte'
   import { when } from './lib/log'
-  import { Startup } from './lib/startup.svelte'
   import { link, type Action, type Blocker, type LinkView, type LiveView } from './lib/link.svelte'
 
   const { view, live }: { view: LinkView; live: LiveView } = $props()
@@ -51,16 +50,12 @@
     live.automatic ? live.blockers.map((b) => REASONS[b]).filter((r) => r !== undefined) : [],
   )
 
-  const startup = new Startup()
-
   let error = $state<string | null>(null)
   async function act(action: Action) {
     error = null
     error = await link.act(action)
   }
 </script>
-
-<svelte:window onfocus={() => startup.load()} />
 
 <Offline {view} {live} />
 
@@ -94,18 +89,6 @@
   <Notice title="The log does not work">
     Canopy cannot open its log, so nothing is recorded. Watering still works.
   </Notice>
-{/if}
-
-{#if startup.ask}
-  <section>
-    <h2>Start Canopy with Windows?</h2>
-    <p>It then tells you when a watering did not work. You can change this in Settings.</p>
-    <div>
-      <button class="main" disabled={startup.busy} onclick={() => startup.set(true)}>Yes</button>
-      <button disabled={startup.busy} onclick={() => startup.set(false)}>No</button>
-    </div>
-    {#if startup.error}<p class="error" role="alert">{startup.error}</p>{/if}
-  </section>
 {/if}
 
 <div class={['values', { old: !connected }]}>
@@ -160,27 +143,6 @@
 </footer>
 
 <style>
-  section {
-    display: grid;
-    gap: 6px;
-    padding: 12px 14px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-  }
-
-  h2 {
-    margin: 0;
-    font-size: 14px;
-    font-weight: 600;
-  }
-
-  section div {
-    display: flex;
-    gap: 10px;
-    margin-top: 4px;
-  }
-
   .values {
     display: flex;
     align-items: center;
