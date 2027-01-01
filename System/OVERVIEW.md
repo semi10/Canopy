@@ -17,7 +17,7 @@ The C6 must work fully on its own: the PC is on during work hours only.
 | MCU board | M5Stack NanoC6: ESP32-C6FH4 (RISC-V, 160 MHz, 4 MB flash), BLE 5.3 only (no Bluetooth Classic) |
 | Power | 5 V 3 A barrel supply, always on, no sleep modes. A Grove lead soldered to it feeds a Grove Y-splitter that powers both the C6 (through its Grove 5 V) and the Watering Unit ([ADR-009](DECISIONS.md)). For development the C6's red Grove wire is disconnected and the C6 runs from USB: the C6 gets 5 V from one or the other, never both |
 | Watering unit | M5Stack Watering Unit (U101): capacitive moisture sensor + 5 W pump |
-| AC | Brand and model TBD. The C6 sits about 4 m from the AC, aimed straight at its IR receiver (about 0°) |
+| AC | Electra central office unit, model unknown (its label can't be reached). A replacement remote controls it fully. The C6 sits about 4 m from the AC, aimed straight at its IR receiver (about 0°) |
 | PC | Windows 11, built-in Bluetooth LE |
 
 ### NanoC6 pin map
@@ -102,7 +102,8 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 ### AC control
 - The C6 does **not** store the AC state ([ADR-008](DECISIONS.md)). Every AC command from the Host carries the full desired state (power, mode, temperature, fan); the C6 encodes it into one IR frame, sends it and keeps nothing. Most AC protocols send the whole state in every frame anyway.
 - There is no feedback from the AC. The Host remembers the last state it sent (across restarts) and shows it.
-- Protocol: TBD after Semion captures the remote's frames with a logic analyzer and IR receiver.
+- Protocol: the 34-bit Electra format, decoded from the replacement remote (FW task 6.1). Every frame carries mode, fan, temperature (16-30 °C) and swing, but **power is a "switch over" bit**: the remote sends the same bit to turn the AC on and off. Whether the AC also accepts the "off" code other projects use (mode 7) is tested in FW task 6.3; that decides how on and off are sent.
+- **No swing control** (Semion's call, 2027-01-01): the office AC sits above the ceiling and blows through an opening in it, so it has nothing to swing. The AC command and the Host carry no swing, and the C6 always sends it as off. The encoder keeps the bit, which only the USB console can set.
 - No AC schedules in version 1. If added later, they run on the C6, which would then need to store the AC state (revisit ADR-008).
 
 ### Bluetooth LE

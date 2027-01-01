@@ -20,3 +20,6 @@ esp_err_t ir_init(void);
 /* Send one frame and return when it has been sent. Thread-safe.
  * ESP_ERR_INVALID_ARG if the frame is empty, has a zero duration or is too long. */
 esp_err_t ir_send_raw(const uint32_t *raw_us, size_t n);
+
+/* Send an AC frame from its code (ir_electra.h), about 0.2 s. Thread-safe. */
+esp_err_t ir_send_electra(uint64_t code);

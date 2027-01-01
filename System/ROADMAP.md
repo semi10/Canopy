@@ -24,8 +24,8 @@ System-level phases. Detailed tasks are in [FW/ROADMAP.md](../FW/ROADMAP.md) and
 Phases 1 to 4 (FW) and the Host CLI can move in parallel once `PROTOCOL.md` has a first draft.
 
 ## Open items
-- [ ] AC brand and model, and the remote model (Semion)
-- [ ] Capture IR frames for power, mode, temperature and fan with the logic analyzer
+- [x] AC brand and model, and the remote model (Semion): Electra central office unit; the model can't be read, and isn't needed, as the replacement remote's frames are decoded (FW task 6.1)
+- [x] Capture IR frames for power, mode, temperature and fan with the logic analyzer. Done 2026-12-29 (FW task 6.1)
 - [ ] Confirm where shared Claude Code skills must live so both FW and Host sessions see them
 
 ## Progress
@@ -38,6 +38,6 @@ Phases 1 to 4 (FW) and the Host CLI can move in parallel once `PROTOCOL.md` has 
 | 3. Watering logic | Done | 2026-12-27 | 2026-12-27 |
 | 4. Flash log and time | Done | 2026-12-27 | 2026-12-28 |
 | 5. BLE protocol | Done | 2026-12-28 | 2026-12-29 |
-| 6. IR AC control | Not started | | |
+| 6. IR AC control | In progress: waiting for the test on the real AC (FW task 6.3) | 2026-12-29 | |
 | 7. Host app | In progress | 2026-12-30 | |
 | 8. Integration | Not started | | |

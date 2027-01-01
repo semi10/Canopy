@@ -1,6 +1,9 @@
 /* Commands, results and Settings (System/PROTOCOL.md). The example messages are also in
  * the Host's canopy-proto tests: change both together. */
 #include "ble_command.h"
+
+#include <string.h>
+
 #include "unity.h"
 
 void setUp(void) {}
@@ -42,6 +45,24 @@ static void test_change_settings(void)
     TEST_ASSERT_EQUAL(BLE_CODE_MALFORMED, dec(b, sizeof b));
 }
 
+static void test_ac(void)
+{
+    const uint8_t good[] = {1, 12, 10, 2, 1, 22, 2}; /* switch over, cool, 22 C, high */
+    TEST_ASSERT_EQUAL(BLE_CODE_OK, dec(good, sizeof good));
+    TEST_ASSERT_EQUAL(BLE_AC_SWITCH, c.ac_power);
+    TEST_ASSERT_EQUAL(1, c.ac_mode);
+    TEST_ASSERT_EQUAL(22, c.ac_temp_c);
+    TEST_ASSERT_EQUAL(2, c.ac_fan);
+    TEST_ASSERT_EQUAL(BLE_CODE_MALFORMED, dec(good, sizeof good - 1));
+    static const uint8_t bad[][2] = {{3, 3}, {4, 0}, {4, 6}, {4, 7}, {5, 15}, {5, 31}, {6, 4}};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        uint8_t b[sizeof good];
+        memcpy(b, good, sizeof good);
+        b[bad[i][0]] = bad[i][1];
+        TEST_ASSERT_EQUAL(BLE_CODE_MALFORMED, dec(b, sizeof b));
+    }
+}
+
 static void test_the_rest(void)
 {
     uint8_t b[] = {1, 10, 0, 99}; /* a longer message is fine */
@@ -55,7 +76,7 @@ static void test_the_rest(void)
     }
     b[2] = 0;
     TEST_ASSERT_EQUAL(BLE_CODE_UNKNOWN_OP, dec(b, 4));
-    b[2] = 10; /* AC: Phase 6 */
+    b[2] = 11;
     TEST_ASSERT_EQUAL(BLE_CODE_UNKNOWN_OP, dec(b, 4));
 }
 
@@ -91,6 +112,7 @@ int main(void)
     RUN_TEST(test_set_time);
     RUN_TEST(test_calibrate);
     RUN_TEST(test_change_settings);
+    RUN_TEST(test_ac);
     RUN_TEST(test_the_rest);
     RUN_TEST(test_another_version_can_still_be_answered);
     RUN_TEST(test_result);

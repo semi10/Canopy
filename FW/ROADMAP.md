@@ -79,9 +79,22 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 **Done when**: every feature can be driven from `canopy-cli`.
 
 ## Phase 6: IR AC control
-- [ ] 6.1 Analyse Semion's captured frames; identify the protocol (check known encoders)
-- [ ] 6.2 Encoder for power, mode, temperature and fan; each command carries the full state and nothing is stored on the C6 (System ADR-008)
-- [ ] 6.3 Test against the real AC at 4 m (Semion)
+- [x] 6.1 Analyse Semion's captured frames; identify the protocol (check known encoders). Done 2026-12-29: 20 presses of the AC's replacement remote (VS1838B and logic analyzer), all three repeats identical in each. It is the 34-bit Electra format of [IRelectra](https://github.com/barakwei/IRelectra): Manchester code, 981 us unit, 221.8 ms a frame. Bit 23, documented as 0, is always 1. Power on and power off send the same "switch over" bit; the power-off press always carries Cool 26 °C, fan auto, swing off
+- [x] 6.2 Encoder for power, mode, temperature, fan and swing; nothing is stored on the C6 (System ADR-008). Done 2026-12-29: `components/ir/ir_electra.c`, console `ir ac` and `ir code`; PC tests against every recorded code and the recorded timings; on the bench six frames sent by the C6 decoded correctly from the receiver, values out of range refused
+- [ ] 6.3 Test against the real AC at 4 m (Semion). Starting with the AC off, about 10 s apart, from the tray app's AC panel (Semion's call, 2027-01-01: 6.5 and Host 7.5 are built first) or with these console commands, which send the same frames:
+  1. `ir ac off 24 auto`: does an AC that is off stay off?
+  2. `ir ac cool 24 auto`: does it stay off without `power`?
+  3. `ir ac cool 22 high power`: does it turn on?
+  4. `ir ac cool 26 low`: do temperature and fan change?
+  5. `ir ac off 24 auto`: does it turn off?
+  6. `ir ac off 24 auto`: does it stay off?
+
+  In the panel: Off; 24 °C, Cool, fan Auto; 22 °C and fan High, then On; 26 °C and fan Low; Off; Off.
+
+  Swing is not tested: the AC sits above the ceiling and has nothing to swing (System OVERVIEW)
+- [ ] 6.4 Decide how on and off are sent (System ADR). If the "off" code works (steps 1, 5 and 6), "off" is that code, and "on" can be "off" followed by the power bit, both whatever the AC's state. If not, power can only be switched over, and System ADR-008 is revisited
+- [ ] 6.5 AC command over BLE (command 10 in PROTOCOL.md, `canopy-cli`), tested on the AC. No swing: the C6 always sends it as off. Built before 6.3 (2027-01-01): power is *off*, *leave as it is* or *switch over*, so 6.4 can settle how On and Off use them without a protocol change; PC tests on both sides. Left: sending it from the Host to the board and the AC
+- [ ] 6.6 Phase 6 architecture review
 
 **Done when**: the AC follows every command.
 
@@ -95,4 +108,4 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
 | 3. Watering logic | Done | 2026-12-27 | 2026-12-27 |
 | 4. Log and time | Done | 2026-12-27 | 2026-12-28 |
 | 5. BLE | Done | 2026-12-28 | 2026-12-29 |
-| 6. IR AC | Not started | | |
+| 6. IR AC | Paused at 6.3 (the real AC) | 2026-12-29 | |

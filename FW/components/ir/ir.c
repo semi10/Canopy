@@ -8,6 +8,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "ir_codec.h"
+#include "ir_electra.h"
 
 static const char *TAG = "ir";
 
@@ -88,4 +89,10 @@ esp_err_t ir_send_raw(const uint32_t *raw_us, size_t n)
         ESP_LOGE(TAG, "send failed: %s", esp_err_to_name(err));
     }
     return err;
+}
+
+esp_err_t ir_send_electra(uint64_t code)
+{
+    uint32_t raw[IR_ELECTRA_RAW_MAX];
+    return ir_send_raw(raw, ir_electra_encode(code, raw));
 }
