@@ -86,11 +86,12 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
   2. `ir ac cool 24 auto`: does it stay off without `power`?
   3. `ir ac cool 22 high power`: does it turn on?
   4. `ir ac cool 26 low`: do temperature and fan change?
-  5. `ir ac cool 26 low swing`: does swing start?
-  6. `ir ac off 24 auto`: does it turn off?
-  7. `ir ac off 24 auto`: does it stay off?
-- [ ] 6.4 Decide how on and off are sent (System ADR). If the "off" code works (steps 1, 6 and 7), "off" is that code, and "on" can be "off" followed by the power bit, both whatever the AC's state. If not, power can only be switched over, and System ADR-008 is revisited
-- [ ] 6.5 AC command over BLE (command 10 in PROTOCOL.md, `canopy-cli`), tested on the AC
+  5. `ir ac off 24 auto`: does it turn off?
+  6. `ir ac off 24 auto`: does it stay off?
+
+  Swing is not tested: the AC sits above the ceiling and has nothing to swing (System OVERVIEW)
+- [ ] 6.4 Decide how on and off are sent (System ADR). If the "off" code works (steps 1, 5 and 6), "off" is that code, and "on" can be "off" followed by the power bit, both whatever the AC's state. If not, power can only be switched over, and System ADR-008 is revisited
+- [ ] 6.5 AC command over BLE (command 10 in PROTOCOL.md, `canopy-cli`), tested on the AC. No swing: the C6 always sends it as off
 - [ ] 6.6 Phase 6 architecture review
 
 **Done when**: the AC follows every command.

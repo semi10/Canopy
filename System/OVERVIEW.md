@@ -103,6 +103,7 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 - The C6 does **not** store the AC state ([ADR-008](DECISIONS.md)). Every AC command from the Host carries the full desired state (power, mode, temperature, fan); the C6 encodes it into one IR frame, sends it and keeps nothing. Most AC protocols send the whole state in every frame anyway.
 - There is no feedback from the AC. The Host remembers the last state it sent (across restarts) and shows it.
 - Protocol: the 34-bit Electra format, decoded from the replacement remote (FW task 6.1). Every frame carries mode, fan, temperature (16-30 °C) and swing, but **power is a "switch over" bit**: the remote sends the same bit to turn the AC on and off. Whether the AC also accepts the "off" code other projects use (mode 7) is tested in FW task 6.3; that decides how on and off are sent.
+- **No swing control** (Semion's call, 2027-01-01): the office AC sits above the ceiling and blows through an opening in it, so it has nothing to swing. The AC command and the Host carry no swing, and the C6 always sends it as off. The encoder keeps the bit, which only the USB console can set.
 - No AC schedules in version 1. If added later, they run on the C6, which would then need to store the AC state (revisit ADR-008).
 
 ### Bluetooth LE
