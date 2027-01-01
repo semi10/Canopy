@@ -1,5 +1,6 @@
 <script lang="ts">
   import { link } from './lib/link.svelte'
+  import { invoke } from '@tauri-apps/api/core'
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import BigWindow from './BigWindow.svelte'
   import Home from './Home.svelte'
@@ -10,9 +11,21 @@
 
   const popup = getCurrentWindow().label === 'main'
   const view = $derived(link.view)
+
+  // The popup is as high as its contents. One more, as the height is rounded.
+  let height = $state(0)
+  $effect(() => {
+    if (popup && height > 0) void invoke('fit_popup', { height: height + 1 })
+  })
+
+  function onkeydown(event: KeyboardEvent) {
+    if (popup && event.key === 'Escape') void invoke('close_popup')
+  }
 </script>
 
-<main>
+<svelte:window {onkeydown} />
+
+<main class={{ popup }} bind:offsetHeight={height}>
   {#if link.broken}
     <h1>Canopy could not start</h1>
     <p class="error" role="alert">{link.broken}</p>
@@ -37,5 +50,9 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
+  }
+
+  main.popup {
+    min-height: 0;
   }
 </style>

@@ -8,7 +8,18 @@
   },
   "app": {
     "windows": [
-      { "label": "main", "create": false, "title": "Canopy", "width": 380, "height": 480 }
+      {
+        "label": "main",
+        "create": false,
+        "title": "Canopy",
+        "width": 380,
+        "height": 480,
+        "visible": false,
+        "decorations": false,
+        "resizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true
+      }
     ],
     "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost" }
   },

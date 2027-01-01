@@ -25,6 +25,7 @@ canopy-ble.workspace = true
 canopy-proto.workspace = true
 serde.workspace = true
 tauri.workspace = true
+tauri-plugin-single-instance.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

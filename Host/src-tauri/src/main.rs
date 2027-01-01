@@ -4,9 +4,9 @@
 // No console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-// The tray (task 7.2) is its first user.
-#[cfg_attr(not(test), expect(dead_code))]
 mod icon;
+mod popup;
+mod tray;
 mod view;
 
 use std::time::Duration;
@@ -15,7 +15,10 @@ use canopy_ble::link::Bluetooth;
 use canopy_ble::{Error, Link};
 use canopy_proto::command::{Change, Command};
 use serde::Deserialize;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
+use tray::Tray;
 use view::{LinkView, sentence};
 
 /// How long quitting waits for the connection to close, so the C6 has the place free.
@@ -119,26 +122,38 @@ async fn act(link: State<'_, TheLink>, action: Action) -> Result<(), String> {
     refusal.map_or(Ok(()), |why| Err(format!("{}.", sentence(&why))))
 }
 
-/// Open the larger window, or bring it to the front. Async: on Windows a window cannot be
-/// made from within an ordinary command.
-#[tauri::command]
-async fn open_window(app: AppHandle) -> Result<(), String> {
-    let show = || -> tauri::Result<()> {
-        if let Some(window) = app.get_webview_window("window") {
-            window.unminimize()?;
-            return window.set_focus();
-        }
-        WebviewWindowBuilder::new(&app, "window", WebviewUrl::default())
-            .title("Canopy: settings")
-            .inner_size(620.0, 600.0)
-            .min_inner_size(420.0, 400.0)
-            .build()?;
-        Ok(())
-    };
-    show().map_err(|e| sentence(&e.to_string()))
+/// Open the larger window, or bring it to the front. On Windows a window cannot be made
+/// from within an ordinary command or a menu event, only from async code.
+fn open_larger_window(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window("window") {
+        window.unminimize()?;
+        return window.set_focus();
+    }
+    WebviewWindowBuilder::new(app, "window", WebviewUrl::default())
+        .title("Canopy: settings")
+        .inner_size(620.0, 600.0)
+        .min_inner_size(420.0, 400.0)
+        .build()?;
+    Ok(())
 }
 
-fn start_link(app: &AppHandle) -> Result<Link, String> {
+#[tauri::command]
+async fn open_window(app: AppHandle) -> Result<(), String> {
+    open_larger_window(&app).map_err(|e| sentence(&e.to_string()))
+}
+
+/// The popup's contents have this height: make it fit.
+#[tauri::command]
+async fn fit_popup(app: AppHandle, height: f64) {
+    popup::fit(&app, height);
+}
+
+#[tauri::command]
+async fn close_popup(app: AppHandle) {
+    popup::close(&app);
+}
+
+fn start_link(app: &AppHandle, mut tray: Tray) -> Result<Link, String> {
     let folder = app
         .path()
         .app_local_data_dir()
@@ -151,7 +166,9 @@ fn start_link(app: &AppHandle) -> Result<Link, String> {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         while state.changed().await.is_ok() {
-            let view = LinkView::from(&*state.borrow_and_update());
+            let now = state.borrow_and_update().clone();
+            tray.show(&now);
+            let view = LinkView::from(&now);
             // It fails only while the app is closing.
             let _ = app.emit("link", view);
         }
@@ -161,34 +178,66 @@ fn start_link(app: &AppHandle) -> Result<Link, String> {
 
 fn main() {
     tauri::Builder::default()
+        // First, as it asks: starting Canopy again opens the running one.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            popup::open(app)
+        }))
+        .manage(popup::Popup::default())
         .invoke_handler(tauri::generate_handler![
             link_state,
             pair,
             retry,
             act,
-            open_window
+            open_window,
+            fit_popup,
+            close_popup
         ])
         .setup(|app| {
             let handle = app.handle().clone();
+            let tray = Tray::new(&handle)?;
             // The link needs to be started from within the runtime.
-            let link = tauri::async_runtime::block_on(async move { start_link(&handle) });
+            let link = tauri::async_runtime::block_on(async move { start_link(&handle, tray) });
             app.manage(TheLink(link));
             // Made here and not by Tauri, so no page can ask for the link before it is there.
             for window in &app.config().app.windows {
-                WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
+                let popup = WebviewWindowBuilder::from_config(app.handle(), window)?;
+                // GTK does not let even the program resize a fixed window.
+                #[cfg(target_os = "linux")]
+                let popup = popup.resizable(true);
+                popup.build()?;
             }
+            // Started by hand: without it nothing would seem to happen, as Windows keeps new
+            // tray icons out of sight.
+            popup::open(app.handle());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == popup::LABEL {
+                match event {
+                    WindowEvent::Focused(false) => popup::close(window.app_handle()),
+                    WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        popup::close(window.app_handle());
+                    }
+                    _ => {}
+                }
+            }
         })
         .build(tauri::generate_context!())
         .expect("error while starting Canopy")
-        .run(|app, event| {
-            if let RunEvent::Exit = event
-                && let Ok(link) = app.state::<TheLink>().get()
-            {
-                let _ = tauri::async_runtime::block_on(async {
-                    tokio::time::timeout(CLOSING, link.stop()).await
-                });
+        .run(|app, event| match event {
+            // Only Quit ends the app (it gives a code), not closing the last window.
+            RunEvent::ExitRequested {
+                code: None, api, ..
+            } => api.prevent_exit(),
+            RunEvent::Exit => {
+                if let Ok(link) = app.state::<TheLink>().get() {
+                    let _ = tauri::async_runtime::block_on(async {
+                        tokio::time::timeout(CLOSING, link.stop()).await
+                    });
+                }
             }
+            _ => {}
         });
 }
 
