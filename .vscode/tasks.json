@@ -65,8 +65,9 @@
         },
         {
             "label": "Host: build",
+            "detail": "The pages (npm), then everything in Rust.",
             "type": "shell",
-            "command": ". \"$HOME/.cargo/env\" && cargo build --workspace",
+            "command": ". \"$HOME/.cargo/env\" && (cd ui && npm ci && npm run build) && cargo build --workspace",
             "options": { "cwd": "${workspaceFolder}/Host" },
             "problemMatcher": "$rustc"
         },

@@ -35,6 +35,19 @@ jobs:
         with:
           workspaces: Host
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: Host/ui/.node-version
+          cache: npm
+          cache-dependency-path: Host/ui/package-lock.json
+
+      # The pages (Host ADR-004). They go into Canopy.exe, so they come first.
+      - name: Build pages
+        working-directory: Host/ui
+        run: |
+          npm ci
+          npm run build
+
       - name: Test
         run: cargo test --workspace --exclude canopy-app --locked
 

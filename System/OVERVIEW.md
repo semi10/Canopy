@@ -17,7 +17,7 @@ The C6 must work fully on its own: the PC is on during work hours only.
 | MCU board | M5Stack NanoC6: ESP32-C6FH4 (RISC-V, 160 MHz, 4 MB flash), BLE 5.3 only (no Bluetooth Classic) |
 | Power | 5 V 3 A barrel supply, always on, no sleep modes. A Grove lead soldered to it feeds a Grove Y-splitter that powers both the C6 (through its Grove 5 V) and the Watering Unit ([ADR-009](DECISIONS.md)). For development the C6's red Grove wire is disconnected and the C6 runs from USB: the C6 gets 5 V from one or the other, never both |
 | Watering unit | M5Stack Watering Unit (U101): capacitive moisture sensor + 5 W pump |
-| AC | Brand and model TBD. The C6 sits about 4 m from the AC, aimed straight at its IR receiver (about 0°) |
+| AC | Electra central office unit, model unknown (its label can't be reached). A replacement remote controls it fully. The C6 sits about 4 m from the AC, aimed straight at its IR receiver (about 0°) |
 | PC | Windows 11, built-in Bluetooth LE |
 
 ### NanoC6 pin map
@@ -102,7 +102,8 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 ### AC control
 - The C6 does **not** store the AC state ([ADR-008](DECISIONS.md)). Every AC command from the Host carries the full desired state (power, mode, temperature, fan); the C6 encodes it into one IR frame, sends it and keeps nothing. Most AC protocols send the whole state in every frame anyway.
 - There is no feedback from the AC. The Host remembers the last state it sent (across restarts) and shows it.
-- Protocol: TBD after Semion captures the remote's frames with a logic analyzer and IR receiver.
+- Protocol: the 34-bit Electra format, decoded from the replacement remote (FW task 6.1). Every frame carries mode, fan, temperature (16-30 °C) and swing, but **power is a "switch over" bit**: the remote sends the same bit to turn the AC on and off. Whether the AC also accepts the "off" code other projects use (mode 7) is tested in FW task 6.3; that decides how on and off are sent.
+- **No swing control** (Semion's call, 2027-01-01): the office AC sits above the ceiling and blows through an opening in it, so it has nothing to swing. The AC command and the Host carry no swing, and the C6 always sends it as off. The encoder keeps the bit, which only the USB console can set.
 - No AC schedules in version 1. If added later, they run on the C6, which would then need to store the AC state (revisit ADR-008).
 
 ### Bluetooth LE
@@ -114,14 +115,19 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 ## Behaviour (Host)
 
 - Tauri 2 + Rust, BLE via `btleplug`. Ships as a portable `Canopy.exe` with no installer (Windows 11 includes WebView2).
-- Runs in the background from the system tray. Closing the window hides it to the tray. Autostart with Windows.
+- Runs in the background from the system tray ([Host ADR-005](../Host/DECISIONS.md)). A left click on the icon opens a small popup by the tray; a click elsewhere or Esc closes it. Starting Canopy by hand opens it too. A right click opens a menu: Open, Log and settings, Quit. Closing a window never ends the app.
+- Starting with Windows: asked on the first run, changed later with a switch in Settings.
 - Tray icon:
   - **Normal:** Canopy tree-crown icon that fades from green toward yellow as moisture approaches critical (about 8 steps).
   - **Disconnected:** greyed out.
-  - **Fault:** red "!".
+  - **Fault:** red crown with a white "!".
+  - **No valid %** (not calibrated, or the sensor out of range): only the crown's outline.
   - **Tooltip:** exact values, for example "Soil 47 % · AC Cool 24 °C".
 - Windows toast notification on a fault and on the daily-limit warning ([ADR-011](DECISIONS.md)), including one found on reconnect. Nothing else toasts.
-- Window: moisture status, fault acknowledge, manual watering start/stop, settings, calibration, AC control panel, and a log viewer with a chart.
+- Popup: moisture status, fault acknowledge, manual watering start/stop, the automatic watering switch and the AC control panel. While disconnected it shows the last known values greyed out, with their time, and the controls are disabled.
+- Window: a log viewer with a chart, settings and calibration.
+- Pairs with the C6 itself, guiding the user through the triple press.
+- Light or dark, following Windows.
 - Sets the C6 clock on every connect.
 - Keeps its own copy of the log and fetches only the new records on each connect ([ADR-013](DECISIONS.md)).
 - Owns the AC state: stores the last state sent and always sends the full state.

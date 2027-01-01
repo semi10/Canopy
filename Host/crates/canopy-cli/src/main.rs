@@ -1,5 +1,4 @@
 //! `canopy-cli`: drives the Canopy C6 over BLE without the tray app.
-//! The AC follows in Phase 6.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -7,11 +6,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use btleplug::api::Peripheral as _;
 use btleplug::platform::Peripheral;
-use canopy_ble::{Event, LogStore, Session, btleplug, pairing};
+use canopy_ble::link::Bluetooth;
+use canopy_ble::{Event, Link, LogStore, Session, btleplug, pairing};
 use canopy_proto::command::Code;
+use canopy_proto::history::utc;
 use canopy_proto::log::{Record, Time};
 use canopy_proto::status::{Flags, Pump};
-use canopy_proto::{Change, Command as Request, Settings, Status};
+use canopy_proto::{Ac, AcFan, AcMode, AcPower, Change, Command as Request, Settings, Status};
 use clap::{Parser, Subcommand, ValueEnum};
 use tokio::time::Instant;
 
@@ -85,6 +86,17 @@ enum Command {
     Calibrate { point: Point },
     /// Flow calibration. RUNS THE PUMP for 10 s: catch the water and measure it
     FlowRun,
+    /// Send the AC a full state by infrared. It gives no answer: look at the AC
+    Ac {
+        mode: Mode,
+        /// Temperature in °C, 16-30
+        #[arg(value_parser = clap::value_parser!(u8).range(16..=30))]
+        temperature: u8,
+        fan: Fan,
+        /// Also switch the power over: off to on, on to off
+        #[arg(long)]
+        power: bool,
+    },
     /// Clear the "settings were reset" flag
     ClearReset,
     /// Fetch the new log records into a file and show the newest
@@ -99,8 +111,64 @@ enum Command {
         #[arg(long)]
         offline: bool,
     },
+    /// Stay connected as the tray app does, coming back after a lost connection, and show
+    /// what changes. Fetches the log too
+    Follow {
+        /// How long, in seconds
+        #[arg(default_value_t = 300)]
+        seconds: u64,
+        #[arg(short, long, default_value = "canopy-log.bin")]
+        file: PathBuf,
+    },
     /// Erase the log and start it again. Refused unless the log is unavailable
     ReformatLog,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Mode {
+    Cool,
+    Heat,
+    Auto,
+    Dry,
+    Fan,
+    /// The separate "off" code
+    Off,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Fan {
+    Low,
+    Med,
+    High,
+    Auto,
+}
+
+fn ac(mode: Mode, temp_c: u8, fan: Fan, switch: bool) -> anyhow::Result<Ac> {
+    anyhow::ensure!(
+        !(switch && matches!(mode, Mode::Off)),
+        "`off` and --power exclude each other"
+    );
+    Ok(Ac {
+        power: match mode {
+            Mode::Off => AcPower::Off,
+            _ if switch => AcPower::Switch,
+            _ => AcPower::Keep,
+        },
+        mode: match mode {
+            Mode::Cool | Mode::Off => AcMode::Cool,
+            Mode::Heat => AcMode::Heat,
+            Mode::Auto => AcMode::Auto,
+            Mode::Dry => AcMode::Dry,
+            Mode::Fan => AcMode::Fan,
+        },
+        temp_c,
+        fan: match fan {
+            Fan::Low => AcFan::Low,
+            Fan::Med => AcFan::Medium,
+            Fan::High => AcFan::High,
+            Fan::Auto => AcFan::Auto,
+        },
+    })
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -165,12 +233,19 @@ async fn main() -> anyhow::Result<ExitCode> {
         Command::Stop => send(Request::StopPump).await,
         Command::Calibrate { point } => calibrate(matches!(point, Point::Wet)).await,
         Command::FlowRun => send(Request::FlowRun).await,
+        Command::Ac {
+            mode,
+            temperature,
+            fan,
+            power,
+        } => send(Request::Ac(ac(mode, temperature, fan, power)?)).await,
         Command::ClearReset => send(Request::ClearSettingsReset).await,
         Command::Log {
             file,
             show,
             offline,
         } => log(&file, show, offline).await,
+        Command::Follow { seconds, file } => follow_link(seconds, &file).await,
         Command::ReformatLog => send(Request::ReformatLog).await,
     }
 }
@@ -302,6 +377,7 @@ async fn send(request: Request) -> anyhow::Result<ExitCode> {
         Request::FlowRun => println!(
             "The pump runs for 10 s. Then: canopy-cli set --flow <the ml measured, divided by 10>"
         ),
+        Request::Ac(_) => println!("The C6 sent the infrared signal. Did the AC react?"),
         _ => print_status(&status),
     }
     Ok(ExitCode::SUCCESS)
@@ -312,7 +388,7 @@ async fn log(file: &std::path::Path, show: usize, offline: bool) -> anyhow::Resu
     if !offline {
         let mut s = open().await?;
         let start = Instant::now();
-        let result = store.update(&mut s).await;
+        let result = store.update(&mut s, 0).await;
         s.close().await;
         let done = result?;
         if let Some(old) = done.old_log {
@@ -333,32 +409,49 @@ async fn log(file: &std::path::Path, show: usize, offline: bool) -> anyhow::Resu
     Ok(ExitCode::SUCCESS)
 }
 
+async fn follow_link(seconds: u64, file: &std::path::Path) -> anyhow::Result<ExitCode> {
+    let link = Link::start(Bluetooth::default(), file)?;
+    let mut state = link.state();
+    let start = Instant::now();
+    let mut shown = None;
+    loop {
+        let s = state.borrow_and_update().clone();
+        let live = s.live.as_ref();
+        let line = format!(
+            "{:?}{}{}, moisture {} mV, pump {}, log to #{}",
+            s.phase,
+            if s.refused {
+                " (refused: pair again)"
+            } else {
+                ""
+            },
+            s.problem.map_or(String::new(), |p| format!(" ({p})")),
+            live.and_then(|l| l.status.millivolts)
+                .map_or("?".into(), |v| v.to_string()),
+            live.map_or("?".into(), |l| format!("{:?}", l.status.pump)),
+            s.log_newest,
+        );
+        if shown.as_ref() != Some(&line) {
+            println!("[{:7.1} s] {line}", start.elapsed().as_secs_f32());
+            shown = Some(line);
+        }
+        let end = start + Duration::from_secs(seconds);
+        match tokio::time::timeout_at(end, state.changed()).await {
+            Ok(changed) => changed?,
+            Err(_) => break,
+        }
+    }
+    link.stop().await;
+    println!("Closed.");
+    Ok(ExitCode::SUCCESS)
+}
+
 fn print_record(r: &Record) {
     let time = match r.time {
         Time::Clock(t) => utc(t),
         Time::SinceBoot(s) => format!("{s} s after the start"),
     };
     println!("#{:<7} {time:<24} {}", r.seq, r.describe());
-}
-
-/// Unix seconds as a UTC date and time.
-fn utc(t: u32) -> String {
-    let (days, s) = (t / 86400, t % 86400);
-    // Civil date from days since 1970-01-01, counting years from March.
-    let z = days + 719_468;
-    let (era, doe) = (z / 146_097, z % 146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + u32::from(month <= 2);
-    format!(
-        "{year}-{month:02}-{day:02} {:02}:{:02}:{:02} UTC",
-        s / 3600,
-        s / 60 % 60,
-        s % 60
-    )
 }
 
 async fn time() -> anyhow::Result<ExitCode> {
@@ -516,14 +609,6 @@ mod tests {
     fn the_command_line_is_consistent() {
         use clap::CommandFactory;
         Cli::command().debug_assert();
-    }
-
-    #[test]
-    fn dates() {
-        assert_eq!(utc(0), "1970-01-01 00:00:00 UTC");
-        assert_eq!(utc(951_782_400), "2000-02-29 00:00:00 UTC");
-        assert_eq!(utc(1_798_478_178), "2026-12-28 17:16:18 UTC");
-        assert_eq!(utc(1_798_761_599), "2026-12-31 23:59:59 UTC");
     }
 
     #[test]

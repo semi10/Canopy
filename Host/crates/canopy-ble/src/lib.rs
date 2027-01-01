@@ -9,13 +9,16 @@ use std::time::Duration;
 use btleplug::api::{BDAddr, Central, CentralEvent, Manager as _, Peripheral as _, ScanFilter};
 use btleplug::platform::Peripheral;
 use btleplug::platform::{Adapter, Manager};
-use futures::StreamExt;
+use futures::{Stream, StreamExt};
+use tokio::time::{Instant, timeout_at};
 
 #[cfg(target_os = "windows")]
 pub mod diagnose;
+pub mod link;
 pub mod log_store;
 pub mod pairing;
 pub mod session;
+pub use link::Link;
 pub use log_store::LogStore;
 pub use session::{Event, Session};
 
@@ -28,8 +31,14 @@ pub enum Error {
     Ble(#[from] btleplug::Error),
     #[error("no Bluetooth adapter found")]
     NoAdapter,
+    #[error("Bluetooth is switched off on this computer")]
+    SwitchedOff,
     #[error("no Canopy C6 found")]
     NotFound,
+    #[error("this computer is not paired with the C6")]
+    NotPaired,
+    #[error("there is no connection to the C6")]
+    NotConnected,
     #[error("scanning failed: {0}")]
     Scan(String),
     #[error("pairing failed: {0}")]
@@ -52,12 +61,37 @@ pub enum Error {
     Decode(#[from] canopy_proto::DecodeError),
 }
 
+impl Error {
+    /// Neither btleplug nor bluez-async has an error of its own for Bluetooth being
+    /// switched off, so it is told by the system's text for it.
+    fn or_switched_off(self) -> Self {
+        let text = match &self {
+            Error::Ble(e) => e.to_string(),
+            Error::Scan(e) => e.clone(),
+            _ => return self,
+        };
+        // Windows: "The device is not ready for use", seen on Windows 11. Linux: BlueZ.
+        let signs = [
+            "0x800710DF",
+            "org.bluez.Error.NotReady",
+            "Resource Not Ready",
+        ];
+        if signs.iter().any(|s| text.contains(s)) {
+            Error::SwitchedOff
+        } else {
+            self
+        }
+    }
+}
+
 /// The C6's pairing window is a minute; pairing itself takes a few seconds.
 const PAIR_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// Opening a connection sometimes fails just after a scan (seen with BlueZ).
 const CONNECT_TRIES: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_millis(500);
+/// How long to go on listening for a paired C6 once another one was heard.
+const OWN_GRACE: Duration = Duration::from_secs(5);
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -141,34 +175,76 @@ pub async fn scan(adapter: &Adapter, duration: Duration) -> Result<Vec<Found>> {
 /// Find a C6 by the Canopy service UUID: one already connected to this computer, or
 /// the first one heard within `timeout`.
 pub async fn find(adapter: &Adapter, timeout: Duration) -> Result<Peripheral> {
+    Ok(search(adapter, timeout, false).await?.0)
+}
+
+/// Like [`find`], but passes over a C6 this computer is not paired with, and says whether
+/// it is. If only others are heard, the first of them comes back a little later.
+pub async fn find_paired(adapter: &Adapter, timeout: Duration) -> Result<(Peripheral, bool)> {
+    search(adapter, timeout, true).await
+}
+
+async fn search(
+    adapter: &Adapter,
+    timeout: Duration,
+    prefer_paired: bool,
+) -> Result<(Peripheral, bool)> {
+    let ours = async |p: &Peripheral| match prefer_paired {
+        true => pairing::is_paired(p.address()).await,
+        false => Ok(true),
+    };
     for p in adapter.peripherals().await? {
-        if is_canopy(&p).await? && p.is_connected().await? {
-            return Ok(p);
+        if is_canopy(&p).await? && p.is_connected().await? && ours(&p).await? {
+            return Ok((p, true));
         }
     }
     let mut events = adapter.events().await?;
     let scan = le_scan::start(adapter).await?;
-    let found = tokio::time::timeout(timeout, async {
-        while let Some(ev) = events.next().await {
-            let (CentralEvent::DeviceDiscovered(id)
-            | CentralEvent::DeviceUpdated(id)
-            | CentralEvent::ServicesAdvertisement { id, .. }) = ev
-            else {
-                continue;
-            };
-            let p = adapter.peripheral(&id).await?;
-            // The signal strength shows it was heard now, not remembered by the system.
-            let heard = p.properties().await?.is_some_and(|x| x.rssi.is_some());
-            if heard && is_canopy(&p).await? {
-                return Ok(p);
-            }
+    let mut deadline = Instant::now() + timeout;
+    let mut other: Option<Peripheral> = None;
+    let mut passed_over = HashSet::new();
+    let found = loop {
+        match timeout_at(deadline, hear(adapter, &mut events, &passed_over)).await {
+            Ok(Ok(p)) => match ours(&p).await {
+                Ok(true) => break Ok((p, true)),
+                Ok(false) => {
+                    passed_over.insert(p.address());
+                    if other.is_none() {
+                        deadline = deadline.min(Instant::now() + OWN_GRACE);
+                        other = Some(p);
+                    }
+                }
+                Err(e) => break Err(e),
+            },
+            Ok(Err(e)) => break Err(e),
+            Err(_) => break other.map(|p| (p, false)).ok_or(Error::NotFound),
         }
-        Err(Error::NotFound)
-    })
-    .await
-    .unwrap_or(Err(Error::NotFound));
+    };
     le_scan::stop(adapter, scan).await?;
     found
+}
+
+/// The next C6 heard that is not in `passed_over`.
+async fn hear(
+    adapter: &Adapter,
+    events: &mut (impl Stream<Item = CentralEvent> + Unpin),
+    passed_over: &HashSet<BDAddr>,
+) -> Result<Peripheral> {
+    while let Some(ev) = events.next().await {
+        let (CentralEvent::DeviceDiscovered(id)
+        | CentralEvent::DeviceUpdated(id)
+        | CentralEvent::ServicesAdvertisement { id, .. }) = ev
+        else {
+            continue;
+        };
+        let p = adapter.peripheral(&id).await?;
+        // The signal strength shows it was heard now, not remembered by the system.
+        let heard = p.properties().await?.is_some_and(|x| x.rssi.is_some());
+        if heard && !passed_over.contains(&p.address()) && is_canopy(&p).await? {
+            return Ok(p);
+        }
+    }
+    Err(Error::NotFound)
 }
 
 /// On Linux btleplug's scan takes turns with a Bluetooth Classic scan of about 10 s, so
@@ -231,4 +307,20 @@ async fn connect(p: &Peripheral) -> Result<()> {
         tokio::time::sleep(RETRY_DELAY).await;
     }
     Ok(p.discover_services().await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bluetooth_switched_off_is_recognised() {
+        // As Windows 11 reported it (Host task 7.3).
+        let text =
+            r#"Error { code: HRESULT(0x800710DF), message: "The device is not ready for use." }"#;
+        let off = Error::Ble(btleplug::Error::Other(text.into()));
+        assert!(matches!(off.or_switched_off(), Error::SwitchedOff));
+        let other = Error::Scan("something else".into());
+        assert!(matches!(other.or_switched_off(), Error::Scan(_)));
+    }
 }

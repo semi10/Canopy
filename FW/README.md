@@ -68,6 +68,8 @@ The monitor shows the log and a `canopy>` prompt. Commands:
 | `led auto` | Give the RGB LED back to the app task (moisture gradient, dim white, fault blink). Every other RGB command above keeps the LED until then |
 | `ir nec <addr> <cmd>` | IR test frame in the NEC format (address and command 0-255, `0x..` accepted), 38 kHz carrier |
 | `ir burst <ms>` | Continuous 38 kHz carrier for 1-1000 ms |
+| `ir ac <mode> <temp> <fan> [swing] [power]` | Electra AC frame: mode `cool`, `heat`, `auto`, `dry`, `fan` or `off` (`off` is not on the remote and not yet tried on the AC), 16-30 °C, fan `low`, `med`, `high` or `auto`. `power` switches the AC over (off to on, on to off), as the remote's power button does |
+| `ir code <hex>` | Electra AC frame from its 34-bit code, for example `ir code 0x070C80002` |
 | `moisture` | One moisture reading: % once calibrated (or *not calibrated* / *out of range*), and calibrated mV (higher is drier): trimmed mean of 32 samples over about 320 ms, with their min and max |
 | `moisture watch <s>` | One reading a second for 1-600 s |
 | `moisture last` | The latest minute reading (what the RGB LED shows): % or why there is none, how long ago, and when the next is due |
@@ -118,7 +120,7 @@ In VS Code: Terminal > Run Task > *FW: PC tests*.
 | `main/` | `app_main`, debug console (`app_console.c`, commands in `cmd_<area>.c`, [ADR-005](DECISIONS.md)); `app.c` is the app task ([ADR-009](DECISIONS.md)): readings every minute and every hour (never while the pump runs, nor in the 2 s after), the watering cycle, the RGB LED (gradient, dim white with no valid %, fault blink) and the calibration job |
 | `components/button/` | Button on GPIO9: 10 ms polling task; `gesture.c` is the pure-logic gesture detector ([ADR-004](DECISIONS.md)) |
 | `components/leds/` | RGB LED (WS2812 via `espressif/led_strip`) and blue LED, with blink modes; `led_color.c` is the pure-logic moisture gradient |
-| `components/ir/` | IR LED on GPIO3 through RMT with a 38 kHz carrier; `ir_codec.c` is the pure-logic frame building (NEC test frame, timings to RMT symbols) |
+| `components/ir/` | IR LED on GPIO3 through RMT with a 38 kHz carrier; `ir_codec.c` is the pure-logic frame building (NEC test frame, timings to RMT symbols) and `ir_electra.c` the Electra AC frames |
 | `components/moisture/` | Moisture sensor on GPIO1 (ADC1 channel 1, 12 dB, eFuse calibration) in mV ([ADR-006](DECISIONS.md)); `mv_filter.c` (trimmed mean) and `moisture_cal.c` (calibration points, mV to %) are pure logic |
 | `components/pump/` | Pump on GPIO2 with a hard 75 s cap (`pump_limits.h`), a timer stop and a watchdog-watched guard task ([ADR-007](DECISIONS.md)) |
 | `components/settings/` | Settings ([ADR-008](DECISIONS.md), System ADR-010); `settings_rules.c` is the pure-logic table of ranges and defaults, the refusal checks and the ml-to-run-time conversion |

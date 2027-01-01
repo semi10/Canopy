@@ -36,6 +36,35 @@ fn same_log(last: &RawRecord, first: Option<&RawRecord>, newest: Option<u32>) ->
     }
 }
 
+/// All records of a copy, oldest first, also while a [`LogStore`] adds to it. A damaged one
+/// is left out.
+pub fn read(path: &Path) -> Result<Vec<Record>> {
+    Ok(decode(&std::fs::read(path)?))
+}
+
+/// The first free `<name>.<n>.<extension>` beside a copy.
+fn free_name(path: &Path) -> Result<PathBuf> {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = path.extension().unwrap_or_default().to_string_lossy();
+    (1..)
+        .map(|n: u32| path.with_file_name(format!("{stem}.{n}.{ext}")))
+        .find(|p| !p.exists())
+        .ok_or_else(|| Error::LogFile(path.to_owned()))
+}
+
+/// Move a file that [`LogStore::open`] refuses out of the way, so that a new copy can start:
+/// the C6 still has the records. Returns where it is now.
+pub fn put_aside(path: &Path) -> Result<PathBuf> {
+    let to = free_name(path)?;
+    std::fs::rename(path, &to)?;
+    Ok(to)
+}
+
+fn decode(bytes: &[u8]) -> Vec<Record> {
+    let (records, _) = bytes.as_chunks::<RECORD_LEN>();
+    records.iter().filter_map(Record::decode).collect()
+}
+
 impl LogStore {
     /// Open the copy, or start an empty one. What this computer left unfinished at the end
     /// when it lost power (a record cut short, or space never filled in) is removed, and
@@ -77,16 +106,17 @@ impl LogStore {
         })
     }
 
-    fn last_seq(&self) -> u32 {
+    /// The newest record's number; 0 = none.
+    pub fn last_seq(&self) -> u32 {
         self.last
             .as_ref()
             .and_then(Record::decode)
             .map_or(0, |r| r.seq)
     }
 
-    /// Fetch what is new on the C6 and add it. What arrived stays, even if the rest fails:
+    /// Fetch what is new on the C6, at most `max` records (0 = all), and add it. What arrived stays, even if the rest fails:
     /// the next fetch goes on from there.
-    pub async fn update(&mut self, session: &mut Session) -> Result<Fetched> {
+    pub async fn update(&mut self, session: &mut Session, max: u32) -> Result<Fetched> {
         let mut done = Fetched::default();
         if let Some(last) = self.last {
             let mut first = None;
@@ -102,7 +132,7 @@ impl LogStore {
         }
         let from = self.last_seq() + 1;
         session
-            .fetch_log(from, 0, |records| {
+            .fetch_log(from, max, |records| {
                 done.new += records.len() as u32;
                 self.append(records)
             })
@@ -111,9 +141,16 @@ impl LogStore {
         Ok(done)
     }
 
-    fn append(&mut self, records: &[RawRecord]) -> Result<()> {
+    pub(crate) fn append(&mut self, records: &[RawRecord]) -> Result<()> {
         if let Some(last) = records.last() {
-            self.file.write_all(records.as_flattened())?;
+            let end = self.file.metadata()?.len();
+            if let Err(e) = self.file.write_all(records.as_flattened()) {
+                // The disk is full, say. What was written in part would put every later
+                // record out of step.
+                self.file.set_len(end)?;
+                self.file.seek(SeekFrom::End(0))?;
+                return Err(e.into());
+            }
             self.last = Some(*last);
         }
         Ok(())
@@ -121,15 +158,7 @@ impl LogStore {
 
     /// Rename the file to the first free `<name>.<n>.<extension>` and start an empty one.
     fn set_aside(&mut self) -> Result<PathBuf> {
-        let name = |n: u32| {
-            let stem = self.path.file_stem().unwrap_or_default().to_string_lossy();
-            let ext = self.path.extension().unwrap_or_default().to_string_lossy();
-            self.path.with_file_name(format!("{stem}.{n}.{ext}"))
-        };
-        let old = (1..)
-            .map(name)
-            .find(|p| !p.exists())
-            .ok_or_else(|| Error::LogFile(self.path.clone()))?;
+        let old = free_name(&self.path)?;
         // Windows renames an open file only if every handle allows it: copy, then empty it.
         std::fs::copy(&self.path, &old)?;
         self.file.set_len(0)?;
@@ -145,8 +174,7 @@ impl LogStore {
         self.file.seek(SeekFrom::Start(len - want))?;
         let mut b = Vec::new();
         self.file.read_to_end(&mut b)?;
-        let (records, _) = b.as_chunks::<RECORD_LEN>();
-        Ok(records.iter().filter_map(Record::decode).collect())
+        Ok(decode(&b))
     }
 }
 
@@ -190,6 +218,7 @@ mod tests {
         assert_eq!(s.newest(10).unwrap().len(), 2);
         s.append(&[A]).unwrap(); // still at the end after reading
         assert_eq!(s.newest(10).unwrap().len(), 3);
+        assert_eq!(read(&path).unwrap().len(), 3);
 
         assert_eq!(s.set_aside().unwrap(), dir.join("log.1.bin"));
         assert_eq!((s.last_seq(), s.newest(10).unwrap().len()), (0, 0));
@@ -210,6 +239,9 @@ mod tests {
 
         std::fs::write(&path, [0u8; 32]).unwrap(); // not a log: leave it alone
         assert!(LogStore::open(&path).is_err());
+        assert_eq!(put_aside(&path).unwrap(), dir.join("log.3.bin"));
+        assert_eq!(std::fs::read(dir.join("log.3.bin")).unwrap(), [0u8; 32]);
+        assert_eq!(LogStore::open(&path).unwrap().last_seq(), 0);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

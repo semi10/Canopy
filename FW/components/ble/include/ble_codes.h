@@ -27,4 +27,5 @@ typedef enum {
     BLE_CODE_LOG_REPLACED = 19,
     BLE_CODE_PUMP_FAILED = 20,
     BLE_CODE_BUSY = 21,
+    BLE_CODE_IR = 22,
 } ble_code_t;

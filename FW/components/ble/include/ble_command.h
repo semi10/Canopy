@@ -26,7 +26,15 @@ typedef enum {
     BLE_OP_CLEAR_RESET = 7,
     BLE_OP_LOG_REFORMAT = 8,
     BLE_OP_FLOW_RUN = 9,
+    BLE_OP_AC = 10,
 } ble_op_t;
+
+/* AC command: what to do about the power. */
+typedef enum {
+    BLE_AC_OFF = 0,
+    BLE_AC_KEEP = 1,
+    BLE_AC_SWITCH = 2, /* off to on, on to off */
+} ble_ac_power_t;
 
 /* Setting ids 0-5 can be changed by command; 6 and 7 are the calibration points. */
 #define BLE_CHANGEABLE 6
@@ -38,6 +46,7 @@ typedef struct {
     uint8_t cal_wet;                /* calibrate */
     uint8_t mask;                   /* change settings: a bit per setting id */
     uint16_t value[BLE_CHANGEABLE]; /* by setting id */
+    uint8_t ac_power, ac_mode, ac_temp_c, ac_fan; /* AC: see PROTOCOL.md */
 } ble_command_t;
 
 /* b holds at least BLE_COMMAND_MIN_LEN bytes; number and op are always filled in, so

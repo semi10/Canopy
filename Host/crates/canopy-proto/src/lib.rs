@@ -5,10 +5,11 @@
 use uuid::Uuid;
 
 pub mod command;
+pub mod history;
 pub mod log;
 pub mod settings;
 pub mod status;
-pub use command::{Change, Command, CommandResult};
+pub use command::{Ac, AcFan, AcMode, AcPower, Change, Command, CommandResult};
 pub use settings::Settings;
 pub use status::Status;
 

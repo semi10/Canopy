@@ -57,7 +57,7 @@ impl LogMessage {
 }
 
 /// CRC-16/CCITT-FALSE.
-fn crc16(b: &[u8]) -> u16 {
+pub fn crc16(b: &[u8]) -> u16 {
     b.iter().fold(0xffff, |crc, &x| {
         (0..8).fold(crc ^ u16::from(x) << 8, |c, _| {
             if c & 0x8000 != 0 {
