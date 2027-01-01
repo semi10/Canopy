@@ -35,6 +35,26 @@ pub fn date(records: &[Record]) -> Vec<When> {
         .collect()
 }
 
+/// Unix seconds as a UTC date and time.
+pub fn utc(t: u32) -> String {
+    let (days, s) = (t / 86400, t % 86400);
+    // Civil date from days since 1970-01-01, counting years from March.
+    let z = days + 719_468;
+    let (era, doe) = (z / 146_097, z % 146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u32::from(month <= 2);
+    format!(
+        "{year}-{month:02}-{day:02} {:02}:{:02}:{:02} UTC",
+        s / 3600,
+        s / 60 % 60,
+        s % 60
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,5 +110,13 @@ mod tests {
             date(&log),
             [Unknown(0), At(1_800_000_060), At(1_800_000_100)]
         );
+    }
+
+    #[test]
+    fn unix_seconds_as_a_date() {
+        assert_eq!(utc(0), "1970-01-01 00:00:00 UTC");
+        assert_eq!(utc(951_782_400), "2000-02-29 00:00:00 UTC");
+        assert_eq!(utc(1_798_478_178), "2026-12-28 17:16:18 UTC");
+        assert_eq!(utc(1_798_761_599), "2026-12-31 23:59:59 UTC");
     }
 }

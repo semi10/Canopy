@@ -3,6 +3,7 @@
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use crate::diary;
 use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalRect, PhysicalSize, Rect, WebviewWindow,
 };
@@ -75,16 +76,24 @@ pub fn icon_released(app: &AppHandle, icon: Rect) {
         ));
         std::mem::take(&mut inner.closing)
     };
-    if closing { close(app) } else { open(app) }
+    if closing {
+        close(app, "the icon")
+    } else {
+        open(app)
+    }
 }
 
 /// Open it by the tray icon, or in the usual corner while the icon was not clicked yet.
 pub fn open(app: &AppHandle) {
     if let Some(window) = window(app) {
-        // Nothing can be done about a failure here; the next click tries again.
-        let _ = place(app, &window)
+        // The next click tries again after a failure.
+        let done = place(app, &window)
             .and_then(|()| window.show())
             .and_then(|()| window.set_focus());
+        match done {
+            Ok(()) => diary::note("Popup: opened"),
+            Err(e) => diary::note(format_args!("Popup: could not open ({e})")),
+        }
     }
 }
 
@@ -97,18 +106,27 @@ pub fn open_at_start(app: &AppHandle) {
 
 /// The user clicked or typed in it.
 pub fn used(app: &AppHandle) {
-    inner(app).stays = false;
+    // Every click and key comes here; only the first one changes anything.
+    if std::mem::take(&mut inner(app).stays) {
+        diary::note("Popup: used");
+    }
 }
 
 /// It lost the focus.
 pub fn left(app: &AppHandle) {
     let stays = inner(app).stays;
-    if !stays {
-        close(app);
+    if stays {
+        diary::note("Popup: lost the focus, stays open");
+    } else {
+        close(app, "lost the focus");
     }
 }
 
-pub fn close(app: &AppHandle) {
+pub fn close(app: &AppHandle, why: &str) {
+    // Hiding it takes the focus from it, too.
+    if is_open(app) {
+        diary::note(format_args!("Popup: closed ({why})"));
+    }
     if let Some(window) = window(app) {
         let _ = window.hide();
     }

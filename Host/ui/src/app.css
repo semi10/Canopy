@@ -96,4 +96,6 @@ input:disabled {
 
 .error {
   color: var(--critical);
+  /* File paths have no spaces to break at. */
+  overflow-wrap: anywhere;
 }

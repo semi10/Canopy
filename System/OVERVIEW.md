@@ -114,7 +114,7 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 ## Behaviour (Host)
 
 - Tauri 2 + Rust, BLE via `btleplug`. Ships as a portable `Canopy.exe` with no installer (Windows 11 includes WebView2).
-- Runs in the background from the system tray ([Host ADR-005](../Host/DECISIONS.md)). A left click on the icon opens a small popup by the tray; a click elsewhere or Esc closes it. A right click opens a menu: Open, Log and settings, Quit. Closing a window never ends the app.
+- Runs in the background from the system tray ([Host ADR-005](../Host/DECISIONS.md)). A left click on the icon opens a small popup by the tray; a click elsewhere or Esc closes it. Starting Canopy by hand opens it too. A right click opens a menu: Open, Log and settings, Quit. Closing a window never ends the app.
 - Starting with Windows: asked on the first run, changed later with a switch in Settings.
 - Tray icon:
   - **Normal:** Canopy tree-crown icon that fades from green toward yellow as moisture approaches critical (about 8 steps).

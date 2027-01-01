@@ -167,3 +167,23 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 - **Notify on every reconnect**: rejected, a weak connection would repeat the same problem all day.
 
 **Consequences**: Deleting the exe leaves two small registry entries and the data folder behind; the switch in Settings removes the autostart one. A click on a notification that has already moved to the notification centre may do nothing.
+
+---
+
+## ADR-008: A diary file, and a log copy that cannot stop the app
+
+**Date**: 2027-01-01
+**Status**: Accepted (Phase 7 review; the diary is Semion's call)
+
+**Context**: The app runs all day out of sight. When something odd happened (the popup that closed by itself, task 7.7), nothing was left to look at. The review also found that a damaged copy of the log kept the whole app from working.
+
+**Decision**:
+- **Diary:** `diary.txt` beside the log copy gets a line, with the time in UTC, for each start and quit, connection and loss with its reason, icon change, notification, opening and closing of the popup with its reason, refused action and crash. At 500 KB it becomes `diary.old.txt`, in place of the one before. It is never sent anywhere.
+- **Damaged log copy:** the app puts it aside as `log.<n>.bin` and fetches the log from the C6 again. `canopy-cli`, where the user names the file, still refuses one that is not a log.
+- **If the connection task ends by itself,** the icon and the popup show "not connected" and ask for a restart of the app, instead of leaving the last values as if they were true.
+
+**Reasoning**: The copy is mostly a cache of what the C6 holds (about 2 years), so starting it again costs one long fetch, while a fault nobody is told about can cost the plant. A text file needs no tool to read on the PC.
+
+**Alternatives considered**:
+- **The Windows event log**: rejected, harder to find and to pass on.
+- **A logging library**: not needed for a few lines an hour.

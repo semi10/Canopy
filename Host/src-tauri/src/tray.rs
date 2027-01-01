@@ -9,7 +9,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, Tray
 use tauri::{AppHandle, Result};
 
 use crate::icon::{self, Icon};
-use crate::{Tab, open_larger_window, popup};
+use crate::{Tab, diary, open_larger_window, popup};
 
 /// The tray icon, and what it shows, so that it is only redrawn when that changes.
 pub struct Tray {
@@ -76,7 +76,11 @@ impl Tray {
         let (icon, tooltip) = look(state);
         let wanted = Some((icon, icon_size(self.tray.app_handle())));
         if let Some((icon, size)) = wanted.filter(|_| wanted != self.shown) {
+            diary::note(format_args!("Icon: {icon:?}, {size} px, \"{tooltip}\""));
             let done = self.tray.set_icon(Some(image(icon, size)));
+            if let Err(e) = &done {
+                diary::note(format_args!("The icon could not be shown: {e}"));
+            }
             self.shown = wanted.filter(|_| done.is_ok());
         }
         if tooltip != self.tooltip && self.tray.set_tooltip(Some(&tooltip)).is_ok() {

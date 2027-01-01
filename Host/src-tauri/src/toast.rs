@@ -8,7 +8,7 @@ use canopy_proto::status::Flags;
 use tauri::AppHandle;
 use tauri_plugin_notification::NotificationExt;
 
-use crate::popup;
+use crate::{diary, popup};
 
 /// After this long without the C6, what it says counts as new: the fault may have been
 /// confirmed at the box and come again meanwhile (Host ADR-007).
@@ -83,18 +83,22 @@ impl Watch {
 pub fn prepare(app: &AppHandle) {
     #[cfg(windows)]
     if let Err(e) = register(app) {
-        eprintln!("Windows may not show notifications: {e}");
+        diary::note(format_args!("Windows may not show notifications: {e}"));
     }
     let handle = app.clone();
     // It never fails on a computer.
-    let _ = app.notification().on_action(move |_| popup::open(&handle));
+    let _ = app.notification().on_action(move |_| {
+        diary::note("Notification clicked");
+        popup::open(&handle);
+    });
 }
 
 pub fn show(app: &AppHandle, toast: Toast) {
+    diary::note(format_args!("Notification: {toast:?}"));
     let (title, body) = toast.text();
     // The icon and the popup show the same problem, so a failure loses nothing.
     if let Err(e) = app.notification().builder().title(title).body(body).show() {
-        eprintln!("The notification could not be shown: {e}");
+        diary::note(format_args!("The notification could not be shown: {e}"));
     }
 }
 

@@ -4,6 +4,7 @@
 // No console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod diary;
 mod icon;
 mod log_view;
 mod popup;
@@ -15,7 +16,7 @@ mod view;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use canopy_ble::link::Bluetooth;
+use canopy_ble::link::{Bluetooth, Phase};
 use canopy_ble::{Error, Link, log_store};
 use canopy_proto::command::{Change, Command};
 use canopy_proto::log::Record;
@@ -127,7 +128,10 @@ async fn act(link: State<'_, TheLink>, action: Action) -> Result<(), String> {
         Ok(result) => result.refusal(),
         Err(e) => Some(e.to_string()),
     };
-    refusal.map_or(Ok(()), |why| Err(format!("{}.", sentence(&why))))
+    refusal.map_or(Ok(()), |why| {
+        diary::note(format_args!("Not done: {action:?} ({why})"));
+        Err(format!("{}.", sentence(&why)))
+    })
 }
 
 /// The copy of the log, which the link adds to.
@@ -196,7 +200,7 @@ async fn popup_used(app: AppHandle) {
 
 #[tauri::command]
 async fn close_popup(app: AppHandle) {
-    popup::close(&app);
+    popup::close(&app, "Esc");
 }
 
 /// Started with these arguments, or started again with them while already running.
@@ -225,13 +229,27 @@ fn data_folder(app: &AppHandle) -> Result<PathBuf, String> {
 fn start_link(app: &AppHandle, folder: &Path, mut tray: Tray) -> Result<Link, String> {
     let log = folder.join("log.bin");
     app.manage(LogFile(log.clone()));
-    let link = Link::start(Bluetooth::default(), &log).map_err(|e| sentence(&e.to_string()))?;
+    let link = match Link::start(Bluetooth::default(), &log) {
+        // The C6 has the records: a damaged copy must not keep the app from working.
+        Err(Error::LogFile(_)) => {
+            diary::note("The log copy is damaged: put aside, a new one starts");
+            log_store::put_aside(&log).and_then(|_| Link::start(Bluetooth::default(), &log))
+        }
+        started => started,
+    }
+    .map_err(|e| sentence(&e.to_string()))?;
     let mut state = link.state();
     let app = app.clone();
     let mut watch = toast::Watch::default();
     tauri::async_runtime::spawn(async move {
+        let mut noted = None;
         while state.changed().await.is_ok() {
             let now = state.borrow_and_update().clone();
+            let connection = diary::Connection::from(&now);
+            if noted.as_ref() != Some(&connection) {
+                diary::note(&connection);
+                noted = Some(connection);
+            }
             tray.show(&now);
             for problem in watch.new_problems(&now) {
                 toast::show(&app, problem);
@@ -240,6 +258,15 @@ fn start_link(app: &AppHandle, folder: &Path, mut tray: Tray) -> Result<Link, St
             // It fails only while the app is closing.
             let _ = app.emit("link", view);
         }
+        // The link ended: Canopy is quitting, or it failed. Then the last values must not
+        // stay as if they were still true.
+        let mut last = state.borrow().clone();
+        last.phase = Phase::Searching;
+        last.problem =
+            Some("Canopy's connection stopped working: quit Canopy and start it again".into());
+        diary::note("The connection task ended");
+        tray.show(&last);
+        let _ = app.emit("link", LinkView::from(&last));
     });
     Ok(link)
 }
@@ -248,6 +275,8 @@ fn main() {
     tauri::Builder::default()
         // First, as it asks: starting Canopy again opens the running one.
         .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+            let options = arguments.get(1..).unwrap_or_default();
+            diary::note(format_args!("Started again {options:?}"));
             started(app, &arguments)
         }))
         .plugin(tauri_plugin_notification::init())
@@ -276,6 +305,12 @@ fn main() {
             let handle = app.handle().clone();
             let tray = Tray::new(&handle)?;
             let folder = data_folder(&handle);
+            if let Ok(folder) = &folder {
+                diary::start(folder);
+                let options: Vec<_> = std::env::args().skip(1).collect();
+                let version = &handle.package_info().version;
+                diary::note(format_args!("Canopy {version} starts {options:?}"));
+            }
             let settings = folder.clone().unwrap_or_default().join("settings.json");
             app.manage(startup::Settings::load(settings));
             startup::correct_path(&handle);
@@ -302,7 +337,7 @@ fn main() {
                     WindowEvent::Focused(false) => popup::left(window.app_handle()),
                     WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
-                        popup::close(window.app_handle());
+                        popup::close(window.app_handle(), "the system asked");
                     }
                     _ => {}
                 }
@@ -316,6 +351,7 @@ fn main() {
                 code: None, api, ..
             } => api.prevent_exit(),
             RunEvent::Exit => {
+                diary::note("Quitting");
                 if let Ok(link) = app.state::<TheLink>().get() {
                     let _ = tauri::async_runtime::block_on(async {
                         tokio::time::timeout(CLOSING, link.stop()).await

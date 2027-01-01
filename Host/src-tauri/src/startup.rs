@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use tauri_plugin_autostart::ManagerExt;
 
+use crate::diary;
 use crate::view::sentence;
 
 /// Windows starts Canopy with this, and then the popup stays closed.
@@ -60,7 +61,9 @@ pub fn correct_path(app: &AppHandle) {
     if autostart.is_enabled().unwrap_or(false)
         && let Err(e) = autostart.enable()
     {
-        eprintln!("The path for starting with Windows could not be stored: {e}");
+        diary::note(format_args!(
+            "The path for starting with Windows could not be stored: {e}"
+        ));
     }
 }
 
