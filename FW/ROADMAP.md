@@ -89,7 +89,7 @@ ESP-IDF firmware for the M5Stack NanoC6. System phases are in [System/ROADMAP.md
   5. `ir ac off 24 auto`: does it turn off?
   6. `ir ac off 24 auto`: does it stay off?
 
-  In the panel: Off; 24 °C, Cool, fan Auto; 22 °C and fan High, then On; 26 °C and fan Low; Off; Off.
+  In the panel: Off; press Cool (24 °C, fan Auto); 22 °C and fan High, then On; 26 °C and fan Low; Off; Off.
 
   Swing is not tested: the AC sits above the ceiling and has nothing to swing (System OVERVIEW)
 - [ ] 6.4 Decide how on and off are sent (System ADR). If the "off" code works (steps 1, 5 and 6), "off" is that code, and "on" can be "off" followed by the power bit, both whatever the AC's state. If not, power can only be switched over, and System ADR-008 is revisited

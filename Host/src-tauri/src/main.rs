@@ -4,10 +4,12 @@
 // No console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ac;
 mod diary;
 mod icon;
 mod log_view;
 mod popup;
+mod settings;
 mod startup;
 mod toast;
 mod tray;
@@ -124,12 +126,17 @@ async fn act(link: State<'_, TheLink>, action: Action) -> Result<(), String> {
         Action::ClearSettingsReset => Command::ClearSettingsReset,
         Action::ReformatLog => Command::ReformatLog,
     };
+    order(&link, command, &format!("{action:?}")).await
+}
+
+/// Have the C6 do `command`; `what` names it in the diary.
+async fn order(link: &TheLink, command: Command, what: &str) -> Result<(), String> {
     let refusal = match link.get()?.command(command).await {
         Ok(result) => result.refusal(),
         Err(e) => Some(e.to_string()),
     };
     refusal.map_or(Ok(()), |why| {
-        diary::note(format_args!("Not done: {action:?} ({why})"));
+        diary::note(format_args!("Not done: {what} ({why})"));
         Err(format!("{}.", sentence(&why)))
     })
 }
@@ -243,14 +250,20 @@ fn start_link(app: &AppHandle, folder: &Path, mut tray: Tray) -> Result<Link, St
     let mut watch = toast::Watch::default();
     tauri::async_runtime::spawn(async move {
         let mut noted = None;
-        while state.changed().await.is_ok() {
+        loop {
+            tokio::select! {
+                changed = state.changed() => if changed.is_err() { break },
+                // Only the tooltip follows from it.
+                _ = async { app.state::<ac::Changed>().0.notified().await } => {}
+            }
+            let ac = app.state::<settings::Settings>().kept().ac;
             let now = state.borrow_and_update().clone();
             let connection = diary::Connection::from(&now);
             if noted.as_ref() != Some(&connection) {
                 diary::note(&connection);
                 noted = Some(connection);
             }
-            tray.show(&now);
+            tray.show(&now, &ac);
             for problem in watch.new_problems(&now) {
                 toast::show(&app, problem);
             }
@@ -265,7 +278,7 @@ fn start_link(app: &AppHandle, folder: &Path, mut tray: Tray) -> Result<Link, St
         last.problem =
             Some("Canopy's connection stopped working: quit Canopy and start it again".into());
         diary::note("The connection task ended");
-        tray.show(&last);
+        tray.show(&last, &ac::Ac::default());
         let _ = app.emit("link", LinkView::from(&last));
     });
     Ok(link)
@@ -292,6 +305,8 @@ fn main() {
             pair,
             retry,
             act,
+            ac::ac,
+            ac::ac_send,
             log_entries,
             last_watered,
             open_window,
@@ -312,7 +327,8 @@ fn main() {
                 diary::note(format_args!("Canopy {version} starts {options:?}"));
             }
             let settings = folder.clone().unwrap_or_default().join("settings.json");
-            app.manage(startup::Settings::load(settings));
+            app.manage(settings::Settings::load(settings));
+            app.manage(ac::Changed::default());
             startup::correct_path(&handle);
             toast::prepare(&handle);
             // The link needs to be started from within the runtime.

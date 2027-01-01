@@ -3,6 +3,7 @@
 // &ask for the question about starting with Windows. Not part of Canopy.exe.
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import type { LinkView, LiveView } from './lib/link.svelte'
+import type { AcState } from './lib/ac.svelte'
 import type { Entry } from './lib/log'
 
 const base: LinkView = { phase: 'searching', refused: false, problem: null, logNewest: 0, live: null }
@@ -116,6 +117,10 @@ const name = query.get('state') ?? ''
 const state = states[name]
 let autostart = false
 let answered = false
+let ac: AcState = { on: null, mode: 'cool', tempC: 24, fan: 'auto' }
+/** What the AC was sent, for the page checks. */
+const sent: string[] = []
+Object.assign(window, { sent })
 if (state) {
   mockWindows(query.has('window') ? 'window' : 'main')
   mockIPC(
@@ -128,6 +133,15 @@ if (state) {
         autostart = (args as { on: boolean }).on
         answered = true
         return
+      }
+      if (command === 'ac') return ac
+      if (command === 'ac_send') {
+        const { want, power } = args as { want: AcState; power: string }
+        await new Promise((r) => setTimeout(r, 300))
+        if (query.has('fail')) throw 'The infrared signal could not be sent.'
+        sent.push(`${power} ${want.mode} ${want.tempC} ${want.fan}`)
+        ac = { ...want, on: power === 'keep' ? ac.on : power === 'switch' }
+        return ac
       }
       if (command === 'act') throw 'The C6 is busy: try again.'
       if (command === 'pair') {

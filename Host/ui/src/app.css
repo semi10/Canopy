@@ -8,6 +8,8 @@
   --green: light-dark(#2c6e3f, #7cc48f);
   --on-green: light-dark(#ffffff, #10210f);
   --blue: light-dark(#1f5f99, #7db7ea);
+  --on-blue: light-dark(#ffffff, #0e1d2b);
+  --blue-soft: light-dark(#e4eef8, #2b3947);
   --off: light-dark(#7a857d, #5c665e);
   --warning: light-dark(#a86a00, #e0b050);
   --critical: light-dark(#b3261e, #ff9a91);

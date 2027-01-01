@@ -1,6 +1,7 @@
 <script lang="ts">
-  // The daily controls. The AC joins them in task 7.5.
+  // The daily controls.
   import { invoke } from '@tauri-apps/api/core'
+  import AcPanel from './AcPanel.svelte'
   import Gauge from './Gauge.svelte'
   import Notice from './Notice.svelte'
   import Offline from './Offline.svelte'
@@ -136,6 +137,8 @@
 {#if error}
   <p class="error" role="alert">{error}</p>
 {/if}
+
+<AcPanel {connected} />
 
 <footer>
   <button onclick={() => invoke('open_window', { tab: 'log' })}>Log</button>

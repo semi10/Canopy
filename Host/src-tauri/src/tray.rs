@@ -8,6 +8,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Result};
 
+use crate::ac::Ac;
 use crate::icon::{self, Icon};
 use crate::{Tab, diary, open_larger_window, popup};
 
@@ -72,8 +73,8 @@ impl Tray {
     }
 
     /// Show this state. A failure is tried again at the next one, at most a minute later.
-    pub fn show(&mut self, state: &Snapshot) {
-        let (icon, tooltip) = look(state);
+    pub fn show(&mut self, state: &Snapshot, ac: &Ac) {
+        let (icon, tooltip) = look(state, ac);
         let wanted = Some((icon, icon_size(self.tray.app_handle())));
         if let Some((icon, size)) = wanted.filter(|_| wanted != self.shown) {
             diary::note(format_args!("Icon: {icon:?}, {size} px, \"{tooltip}\""));
@@ -101,7 +102,7 @@ fn image(icon: Icon, size: u32) -> Image<'static> {
 }
 
 /// The picture and the tooltip for a state.
-fn look(state: &Snapshot) -> (Icon, String) {
+fn look(state: &Snapshot, ac: &Ac) -> (Icon, String) {
     let text = match (&state.phase, &state.live) {
         (Phase::Connected, Some(live)) => {
             let (status, flags) = (&live.status, live.status.flags);
@@ -124,6 +125,10 @@ fn look(state: &Snapshot) -> (Icon, String) {
             if flags.has(Flags::FAULT) {
                 icon = Icon::Fault;
                 text = format!("Watering did not work · {text}");
+            }
+            if let Some(ac) = ac.text() {
+                text += " · ";
+                text += &ac;
             }
             return (icon, text);
         }
@@ -191,7 +196,7 @@ pub mod tests {
     #[test]
     fn the_icon_and_tooltip_follow_the_state() {
         let check = |state: &Snapshot, icon, text: &str| {
-            assert_eq!(look(state), (icon, text.to_string()));
+            assert_eq!(look(state, &Ac::default()), (icon, text.to_string()));
             // What Windows has room for.
             assert!(text.encode_utf16().count() < 128);
         };
@@ -217,6 +222,19 @@ pub mod tests {
             Icon::Fault,
             "Watering did not work · Soil 41 %",
         );
+        let on = Ac {
+            on: Some(true),
+            ..Ac::default()
+        };
+        let long = look(
+            &state(
+                None,
+                Flags::NOT_CALIBRATED | Flags::LIMIT_WARNING | Flags::FAULT,
+            ),
+            &on,
+        );
+        assert!(long.1.ends_with("used up · AC Cool 24 °C"));
+        assert!(long.1.encode_utf16().count() < 128);
         // Without a connection the last values are not the state any more.
         let mut lost = state(Some(41), Flags::FAULT);
         lost.phase = Phase::Searching;
