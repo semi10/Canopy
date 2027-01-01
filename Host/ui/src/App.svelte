@@ -11,6 +11,7 @@
 
   const popup = getCurrentWindow().label === 'main'
   const view = $derived(link.view)
+  const pairing = $derived(link.pairing || view?.phase === 'notPaired' || view?.refused)
 
   // The popup is as high as its contents. One more, as the height is rounded.
   let height = $state(0)
@@ -30,14 +31,19 @@
     <h1>Canopy could not start</h1>
     <p class="error" role="alert">{link.broken}</p>
   {:else if view}
-    {#if link.pairing || view.phase === 'notPaired' || view.refused}
-      <Pairing again={view.refused} />
-    {:else if view.live && !popup}
-      <BigWindow {view} live={view.live} />
-    {:else if view.live}
+    {#snippet instead()}
+      {#if pairing}
+        <Pairing again={view.refused} />
+      {:else}
+        <Looking {view} />
+      {/if}
+    {/snippet}
+    {#if !popup}
+      <BigWindow {view} live={pairing ? null : view.live} {instead} />
+    {:else if view.live && !pairing}
       <Home {view} live={view.live} />
     {:else}
-      <Looking {view} />
+      {@render instead()}
     {/if}
   {/if}
 </main>

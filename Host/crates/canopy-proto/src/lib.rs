@@ -5,6 +5,7 @@
 use uuid::Uuid;
 
 pub mod command;
+pub mod history;
 pub mod log;
 pub mod settings;
 pub mod status;

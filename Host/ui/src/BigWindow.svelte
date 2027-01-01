@@ -1,16 +1,30 @@
 <script lang="ts">
-  // The larger window. Its Log tab comes in task 7.6.
+  // The larger window. The log is this computer's own copy, so it also shows without the C6.
+  import { listen } from '@tauri-apps/api/event'
+  import type { Snippet } from 'svelte'
   import Calibration from './Calibration.svelte'
+  import Log from './Log.svelte'
   import Offline from './Offline.svelte'
   import Settings from './Settings.svelte'
   import type { LinkView, LiveView } from './lib/link.svelte'
 
-  const { view, live }: { view: LinkView; live: LiveView } = $props()
+  const {
+    view,
+    live,
+    instead,
+  }: {
+    view: LinkView
+    /** null: the settings are not known, and `instead` says why. */
+    live: LiveView | null
+    instead: Snippet
+  } = $props()
   const connected = $derived(view.phase === 'connected')
 
-  const TABS = { settings: 'Settings', calibration: 'Calibration' }
+  const TABS = { log: 'Log', settings: 'Settings', calibration: 'Calibration' }
   type Tab = keyof typeof TABS
-  let tab = $state<Tab>('settings')
+  // Where the popup or the tray menu opened it, and opens it again.
+  let tab = $state<Tab>(location.hash === '#settings' ? 'settings' : 'log')
+  void listen<Tab>('tab', (e) => (tab = e.payload))
 </script>
 
 <nav>
@@ -21,11 +35,17 @@
   {/each}
 </nav>
 
-<Offline {view} {live} />
-
-<!-- Both stay, so that switching tabs loses nothing typed or measured. -->
-<div hidden={tab !== 'settings'}><Settings {live} {connected} /></div>
-<div hidden={tab !== 'calibration'}><Calibration {live} {connected} /></div>
+<!-- All stay, so that switching tabs loses nothing typed or measured. -->
+<div hidden={tab !== 'log'}>
+  <Log newest={view.logNewest} {live} visible={tab === 'log'} />
+</div>
+{#if live}
+  <div hidden={tab === 'log'}><Offline {view} {live} /></div>
+  <div hidden={tab !== 'settings'}><Settings {live} {connected} /></div>
+  <div hidden={tab !== 'calibration'}><Calibration {live} {connected} /></div>
+{:else if tab !== 'log'}
+  {@render instead()}
+{/if}
 
 <style>
   nav {

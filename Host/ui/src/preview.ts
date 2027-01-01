@@ -2,6 +2,7 @@
 // /preview.html?state=<name>, with &window for the larger window. Not part of Canopy.exe.
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import type { LinkView, LiveView } from './lib/link.svelte'
+import type { Entry } from './lib/log'
 
 const base: LinkView = { phase: 'searching', refused: false, problem: null, logNewest: 0, live: null }
 const live: LiveView = {
@@ -21,7 +22,7 @@ const live: LiveView = {
   flowDml: 100,
   soakMin: 15,
   perDay: 1,
-  dryMv: null,
+  dryMv: new URLSearchParams(location.search).has('mv') ? null : 1776,
   wetMv: 1645,
   calibration: { number: 0, refusal: null, millivolts: null, spreadMv: 0 },
 }
@@ -64,6 +65,51 @@ const states: Record<string, LinkView> = {
   },
 }
 
+/** 45 days: dries 1 % every 2 hours, is watered at 55 %. `mv`: as before the calibration. */
+function log(mv: boolean): Entry[] {
+  const now = Math.floor(Date.now() / 1000)
+  const out: Entry[] = []
+  const add = (at: number | null, kind: Entry['kind'], title: string, detail: string, percent: number | null = null) =>
+    out.push({
+      seq: out.length + 1,
+      at,
+      sinceStart: at === null ? out.length * 3600 : null,
+      kind,
+      title: mv && percent !== null ? `Reading ${Math.round(1776 - percent * 1.3)} mV` : title,
+      detail,
+      percent: mv ? null : percent,
+      millivolts: percent === null ? null : Math.round(1776 - percent * 1.3),
+    })
+  add(now - 45 * 86_400 - 60, 'other', 'Canopy started', 'The power came on')
+  let soil = 90
+  for (let h = 45 * 24; h > 0; h--) {
+    const at = now - h * 3600 + 1500
+    if (h === 100) {
+      add(null, 'other', 'Canopy started', 'The power came on')
+      add(null, 'routine', 'Reading 70 %', 'No watering needed', 70)
+    }
+    if (h <= 100 && h > 84) continue
+    if (h === 84) add(at - 60, 'other', 'Canopy started', 'The power came on')
+    if (h === 30) add(at, 'other', 'Settings changed', 'Critical level 55 %')
+    soil -= 0.5
+    const p = Math.round(soil)
+    if (soil > 55) {
+      add(at, 'routine', `Reading ${p} %`, 'No watering needed', p)
+      continue
+    }
+    add(at, 'reading', `Reading ${p} %`, 'Watering started', p)
+    add(at + 3, 'watering', 'Automatic watering', '')
+    const worked = h > 300 || h < 200
+    if (worked) soil = 95
+    add(at + 903, worked ? 'reading' : 'problem', `Check ${Math.round(soil)} %`, worked ? 'Watering worked' : 'Watering did not work', Math.round(soil))
+    if (!worked) {
+      add(at + 2000, 'other', 'Problem confirmed', 'With the button')
+      soil = 95
+    }
+  }
+  return out
+}
+
 const query = new URLSearchParams(location.search)
 const name = query.get('state') ?? ''
 const state = states[name]
@@ -72,6 +118,8 @@ if (state) {
   mockIPC(
     async (command) => {
       if (command === 'link_state') return state
+      if (command === 'log_entries') return query.has('empty') ? [] : log(query.has('mv'))
+      if (command === 'last_watered') return Date.now() / 1000 - 3 * 86_400
       if (command === 'act') throw 'The C6 is busy: try again.'
       if (command === 'pair') {
         await new Promise((r) => setTimeout(r, 2000))

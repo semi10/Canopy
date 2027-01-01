@@ -5,16 +5,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod icon;
+mod log_view;
 mod popup;
 mod tray;
 mod view;
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use canopy_ble::link::Bluetooth;
-use canopy_ble::{Error, Link};
+use canopy_ble::{Error, Link, log_store};
 use canopy_proto::command::{Change, Command};
-use serde::Deserialize;
+use canopy_proto::log::Record;
+use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
@@ -122,24 +125,56 @@ async fn act(link: State<'_, TheLink>, action: Action) -> Result<(), String> {
     refusal.map_or(Ok(()), |why| Err(format!("{}.", sentence(&why))))
 }
 
-/// Open the larger window, or bring it to the front. On Windows a window cannot be made
-/// from within an ordinary command or a menu event, only from async code.
-fn open_larger_window(app: &AppHandle) -> tauri::Result<()> {
+/// The copy of the log, which the link adds to.
+struct LogFile(PathBuf);
+
+impl LogFile {
+    fn read(&self) -> Result<Vec<Record>, String> {
+        log_store::read(&self.0).map_err(|e| format!("{}.", sentence(&e.to_string())))
+    }
+}
+
+#[tauri::command]
+async fn log_entries(log: State<'_, LogFile>) -> Result<Vec<log_view::Entry>, String> {
+    Ok(log_view::entries(&log.read()?))
+}
+
+#[tauri::command]
+async fn last_watered(log: State<'_, LogFile>) -> Result<Option<u32>, String> {
+    Ok(log_view::last_watered(&log.read()?))
+}
+
+/// The tabs of the larger window, by the names its page uses.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Tab {
+    Log,
+    Settings,
+}
+
+/// Open the larger window at a tab, or bring it to the front. On Windows a window cannot be
+/// made from within an ordinary command or a menu event, only from async code.
+fn open_larger_window(app: &AppHandle, tab: Tab) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window("window") {
+        window.emit("tab", tab)?;
         window.unminimize()?;
         return window.set_focus();
     }
-    WebviewWindowBuilder::new(app, "window", WebviewUrl::default())
-        .title("Canopy: settings")
-        .inner_size(620.0, 600.0)
+    let page = match tab {
+        Tab::Log => "index.html#log",
+        Tab::Settings => "index.html#settings",
+    };
+    WebviewWindowBuilder::new(app, "window", WebviewUrl::App(page.into()))
+        .title("Canopy: log and settings")
+        .inner_size(620.0, 640.0)
         .min_inner_size(420.0, 400.0)
         .build()?;
     Ok(())
 }
 
 #[tauri::command]
-async fn open_window(app: AppHandle) -> Result<(), String> {
-    open_larger_window(&app).map_err(|e| sentence(&e.to_string()))
+async fn open_window(app: AppHandle, tab: Tab) -> Result<(), String> {
+    open_larger_window(&app, tab).map_err(|e| sentence(&e.to_string()))
 }
 
 /// The popup's contents have this height: make it fit.
@@ -160,8 +195,9 @@ fn start_link(app: &AppHandle, mut tray: Tray) -> Result<Link, String> {
         .map_err(|e| sentence(&e.to_string()))?;
     std::fs::create_dir_all(&folder)
         .map_err(|e| format!("The folder {} could not be made: {e}", folder.display()))?;
-    let link = Link::start(Bluetooth::default(), &folder.join("log.bin"))
-        .map_err(|e| sentence(&e.to_string()))?;
+    let log = folder.join("log.bin");
+    app.manage(LogFile(log.clone()));
+    let link = Link::start(Bluetooth::default(), &log).map_err(|e| sentence(&e.to_string()))?;
     let mut state = link.state();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -188,6 +224,8 @@ fn main() {
             pair,
             retry,
             act,
+            log_entries,
+            last_watered,
             open_window,
             fit_popup,
             close_popup

@@ -36,6 +36,17 @@ fn same_log(last: &RawRecord, first: Option<&RawRecord>, newest: Option<u32>) ->
     }
 }
 
+/// All records of a copy, oldest first, also while a [`LogStore`] adds to it. A damaged one
+/// is left out.
+pub fn read(path: &Path) -> Result<Vec<Record>> {
+    Ok(decode(&std::fs::read(path)?))
+}
+
+fn decode(bytes: &[u8]) -> Vec<Record> {
+    let (records, _) = bytes.as_chunks::<RECORD_LEN>();
+    records.iter().filter_map(Record::decode).collect()
+}
+
 impl LogStore {
     /// Open the copy, or start an empty one. What this computer left unfinished at the end
     /// when it lost power (a record cut short, or space never filled in) is removed, and
@@ -146,8 +157,7 @@ impl LogStore {
         self.file.seek(SeekFrom::Start(len - want))?;
         let mut b = Vec::new();
         self.file.read_to_end(&mut b)?;
-        let (records, _) = b.as_chunks::<RECORD_LEN>();
-        Ok(records.iter().filter_map(Record::decode).collect())
+        Ok(decode(&b))
     }
 }
 
@@ -191,6 +201,7 @@ mod tests {
         assert_eq!(s.newest(10).unwrap().len(), 2);
         s.append(&[A]).unwrap(); // still at the end after reading
         assert_eq!(s.newest(10).unwrap().len(), 3);
+        assert_eq!(read(&path).unwrap().len(), 3);
 
         assert_eq!(s.set_aside().unwrap(), dir.join("log.1.bin"));
         assert_eq!((s.last_seq(), s.newest(10).unwrap().len()), (0, 0));

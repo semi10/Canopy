@@ -9,7 +9,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, Tray
 use tauri::{AppHandle, Result};
 
 use crate::icon::{self, Icon};
-use crate::{open_larger_window, popup};
+use crate::{Tab, open_larger_window, popup};
 
 /// The tray icon, and what it shows, so that it is only redrawn when that changes.
 pub struct Tray {
@@ -41,7 +41,7 @@ impl Tray {
                 "window" => {
                     // Not from within the event: see `open_window`.
                     let app = app.clone();
-                    tauri::async_runtime::spawn(async move { open_larger_window(&app) });
+                    tauri::async_runtime::spawn(async move { open_larger_window(&app, Tab::Log) });
                 }
                 "quit" => app.exit(0),
                 _ => {}

@@ -5,6 +5,7 @@
   import Notice from './Notice.svelte'
   import Offline from './Offline.svelte'
   import PumpRun from './PumpRun.svelte'
+  import { when } from './lib/log'
   import { link, type Action, type Blocker, type LinkView, type LiveView } from './lib/link.svelte'
 
   const { view, live }: { view: LinkView; live: LiveView } = $props()
@@ -16,6 +17,16 @@
   /** `s` seconds after the values arrived, as a time of day. */
   const clock = (s: number) =>
     new Date(live.at + s * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+  // From this computer's copy of the log, so it changes with that.
+  let watered = $state<number | null>(null)
+  $effect(() => {
+    if (view.logNewest > 0)
+      invoke<number | null>('last_watered').then(
+        (at) => (watered = at),
+        () => (watered = null),
+      )
+  })
 
   const noValue = $derived(
     has.has('outOfRange')
@@ -91,6 +102,7 @@
         <li>Next reading {clock(live.nextHourlyS)}</li>
       {/if}
     {/if}
+    {#if watered !== null}<li>Watered {when(watered)}</li>{/if}
     {#if live.millivolts !== null}<li>Sensor {live.millivolts} mV</li>{/if}
   </ul>
 </div>
@@ -131,7 +143,10 @@
   <p class="error" role="alert">{error}</p>
 {/if}
 
-<footer><button onclick={() => invoke('open_window')}>Settings</button></footer>
+<footer>
+  <button onclick={() => invoke('open_window', { tab: 'log' })}>Log</button>
+  <button onclick={() => invoke('open_window', { tab: 'settings' })}>Settings</button>
+</footer>
 
 <style>
   .values {
@@ -188,5 +203,7 @@
   footer {
     margin-top: auto;
     display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
   }
 </style>
