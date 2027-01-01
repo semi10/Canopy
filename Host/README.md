@@ -29,6 +29,7 @@ cargo run -p canopy-cli -- status # what the C6 is doing (--watch 60: every chan
 cargo run -p canopy-cli -- settings
 cargo run -p canopy-cli -- set --amount 200 --critical 50   # all of them or none
 cargo run -p canopy-cli -- calibrate wet
+cargo run -p canopy-cli -- ac cool 24 auto   # add --power to switch the AC on or off; `ac off 24 auto` sends the "off" code
 cargo run -p canopy-cli -- diagnose # Windows only: what Windows finds on the C6, step by step
 cargo run -p canopy-cli -- log    # fetch the new log records into canopy-log.bin and show the newest
 # also: time, ack, water, stop, flow-run, clear-reset, reformat-log

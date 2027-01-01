@@ -13,6 +13,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "ir.h"
+#include "ir_electra.h"
 #include "leds.h"
 #include "log_transfer.h"
 #include "moisture_cal.h"
@@ -21,7 +23,7 @@
 static const char *TAG = "ble_app";
 
 #define COMMANDS_WAITING 4
-#define COMMAND_STACK 4096
+#define COMMAND_STACK 5120 /* an AC frame takes about 850 bytes of it */
 #define COMMAND_PRIO 3 /* below the app task */
 
 _Static_assert(SETTING_COUNT == BLE_SETTINGS_COUNT && SETTING_AUTO_ON == 0 && SETTING_CRIT_PCT == 1 &&
@@ -33,6 +35,11 @@ _Static_assert(WATERING_BLOCK_OFF == 1 << 0 && WATERING_BLOCK_NO_AMOUNT == 1 << 
                    WATERING_BLOCK_FAULT == 1 << 4 && WATERING_BLOCK_DAILY_LIMIT == 1 << 5 &&
                    WATERING_BLOCK_BUSY == 1 << 6,
                "PROTOCOL.md fixes the not-ready bits");
+_Static_assert(IR_ELECTRA_COOL == 1 && IR_ELECTRA_HEAT == 2 && IR_ELECTRA_AUTO == 3 &&
+                   IR_ELECTRA_DRY == 4 && IR_ELECTRA_FAN == 5 && IR_ELECTRA_FAN_LOW == 0 &&
+                   IR_ELECTRA_FAN_MED == 1 && IR_ELECTRA_FAN_HIGH == 2 && IR_ELECTRA_FAN_AUTO == 3 &&
+                   IR_ELECTRA_TEMP_MIN == 16 && IR_ELECTRA_TEMP_MAX == 30,
+               "PROTOCOL.md fixes the AC's modes, fan speeds and temperatures");
 
 static void get_status(ble_status_t *o)
 {
@@ -141,6 +148,18 @@ static ble_code_t reformat_log(void)
     return err == ESP_OK ? BLE_CODE_OK : BLE_CODE_FLASH;
 }
 
+/* Nothing is kept (System ADR-008), and swing is always off (OVERVIEW, AC control). */
+static ble_code_t send_ac(const ble_command_t *c)
+{
+    const ir_electra_t ac = {
+        .power_toggle = c->ac_power == BLE_AC_SWITCH,
+        .mode = c->ac_power == BLE_AC_OFF ? IR_ELECTRA_OFF : (ir_electra_mode_t)c->ac_mode,
+        .fan = (ir_electra_fan_t)c->ac_fan,
+        .temp_c = c->ac_temp_c,
+    };
+    return ir_send_electra(ir_electra_code(&ac)) == ESP_OK ? BLE_CODE_OK : BLE_CODE_IR;
+}
+
 static void run_job(const job_t *j)
 {
     ble_command_t c;
@@ -179,6 +198,9 @@ static void run_job(const job_t *j)
             break;
         case BLE_OP_FLOW_RUN:
             code = app_flow_run(NULL, 0);
+            break;
+        case BLE_OP_AC:
+            code = send_ac(&c);
             break;
         }
     }

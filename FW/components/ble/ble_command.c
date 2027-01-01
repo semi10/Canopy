@@ -51,6 +51,16 @@ ble_code_t ble_command_decode(const uint8_t *b, size_t len, ble_command_t *out)
         out->value[3] = get16(p + 6); /* flow rate */
         out->value[4] = get16(p + 8); /* soak delay */
         return BLE_CODE_OK;
+    case BLE_OP_AC:
+        if (n < 4 || p[0] > BLE_AC_SWITCH || p[1] < 1 || p[1] > 5 || p[2] < 16 || p[2] > 30 ||
+            p[3] > 3) {
+            return BLE_CODE_MALFORMED;
+        }
+        out->ac_power = p[0];
+        out->ac_mode = p[1];
+        out->ac_temp_c = p[2];
+        out->ac_fan = p[3];
+        return BLE_CODE_OK;
     case BLE_OP_ACK:
     case BLE_OP_WATER:
     case BLE_OP_STOP:
