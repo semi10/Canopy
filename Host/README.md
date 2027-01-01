@@ -51,7 +51,7 @@ In VS Code: Terminal > Run Task: *Host: build*, *Host: test*, *Host: canopy-cli 
 | `crates/canopy-proto/` | Protocol layouts from `System/PROTOCOL.md`. Pure Rust, no I/O, unit-tested |
 | `crates/canopy-ble/` | BLE transport (btleplug): scan and connect; `session.rs` follows Status and Settings, sends commands and fetches the log; `link.rs` is the tray app's lasting connection, which reconnects by itself; `log_store.rs` keeps this computer's copy of the log; `pairing.rs` pairs through BlueZ or WinRT, which btleplug cannot |
 | `crates/canopy-cli/` | `canopy-cli` test tool |
-| `src-tauri/` | Tauri app (`canopy-app`, binary `Canopy`): starts the link, sends the pages its state (`view.rs`) and takes their commands. On Windows its log copy is in `%LOCALAPPDATA%\io.github.semi10.canopy`. `icons/` are placeholders until task 7.1 |
+| `src-tauri/` | Tauri app (`canopy-app`, binary `Canopy`): starts the link, sends the pages its state (`view.rs`) and takes their commands. On Windows its log copy is in `%LOCALAPPDATA%\io.github.semi10.canopy`. `icon.rs` draws the tree icon in every state; after changing it, `cargo test -p canopy-app -- --ignored write_the_icon_files` writes the files in `icons/` again |
 | `ui/` | The app's pages: Svelte 5 + TypeScript, built by Vite into `ui/dist` (Host ADR-004) |
 | `rust-toolchain.toml` | Exact Rust version |
 | `Cargo.lock` | Exact dependency versions, committed |

@@ -4,6 +4,9 @@
 // No console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// The tray (task 7.2) is its first user.
+#[cfg_attr(not(test), expect(dead_code))]
+mod icon;
 mod view;
 
 use std::time::Duration;

@@ -28,4 +28,6 @@ tauri.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+# writes icons/ (src/icon.rs); the version tauri itself uses
+ico = "0.6.0"
 serde_json.workspace = true

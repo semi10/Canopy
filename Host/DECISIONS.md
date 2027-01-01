@@ -116,3 +116,28 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 - **Autostart on or off without asking**: rejected. On would act on a PC where the exe was only tried; off would miss faults after a restart.
 
 **Consequences**: The popup's position (taskbar side, display scaling, several screens) and its closing have to be checked on Windows. Its contents are first built in an ordinary window, which also runs on Linux.
+
+---
+
+## ADR-006: The tray icon: a tree drawn in code
+
+**Date**: 2027-01-01
+**Status**: Accepted (task 7.1; the shape, the fault and the no-reading looks are Semion's calls, chosen from mockups)
+
+**Context**: The icon shows the state of the plant at a glance, at 16 px on a light or dark taskbar. Windows asks for 16, 20, 24 or 32 px depending on the display scaling.
+
+**Decision**:
+- **Shape:** a tree with a three-lobed crown. It is also the app's own icon.
+- **Moisture:** the crown goes from green (100 %) to yellow (critical) in 8 steps. Only a reading at or below critical gets the last one.
+- **Fault:** the whole crown turns red with a white "!".
+- **Disconnected:** all grey.
+- **No valid %** (not calibrated, or the sensor out of range): connected, but only the crown's outline is drawn.
+- **Drawn in code** (`src-tauri/src/icon.rs`) at the size asked for, with the trunk and the "!" on whole pixels. The files in `icons/` are written from the same code.
+
+**Reasoning**: The three lobes still read as a tree at 16 px and leave a large area for the colour. A "!" across the crown is readable at 16 px; in a corner badge it blurs. The outline cannot be mistaken for healthy soil or for a lost connection. Drawing 11 states at 4 sizes takes about a hundred lines and no image files.
+
+**Alternatives considered**:
+- **Round crown**: looks like a sign or a pin when small. **Wide canopy**: less colour, and its forked trunk blurs. **Crown with a water drop**: the drop is lost at 16 px.
+- **A red "!" badge over the coloured tree**: keeps the moisture colour, but is hard to read when small.
+- **Grey or green without a valid %**: grey hides whether the C6 is connected; green suggests wet soil.
+- **44 image files**: rejected, all to be redone for every change of colour or shape.

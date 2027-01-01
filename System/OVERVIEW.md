@@ -119,7 +119,8 @@ Exact timing and edge cases (debounce, the 400 ms multi-press window, presses be
 - Tray icon:
   - **Normal:** Canopy tree-crown icon that fades from green toward yellow as moisture approaches critical (about 8 steps).
   - **Disconnected:** greyed out.
-  - **Fault:** red "!".
+  - **Fault:** red crown with a white "!".
+  - **No valid %** (not calibrated, or the sensor out of range): only the crown's outline.
   - **Tooltip:** exact values, for example "Soil 47 % · AC Cool 24 °C".
 - Windows toast notification on a fault and on the daily-limit warning ([ADR-011](DECISIONS.md)), including one found on reconnect. Nothing else toasts.
 - Popup: moisture status, fault acknowledge, manual watering start/stop, the automatic watering switch and the AC control panel. While disconnected it shows the last known values greyed out, with their time, and the controls are disabled.
