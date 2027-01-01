@@ -131,7 +131,7 @@ fn look(state: &Snapshot) -> (Icon, String) {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::time::SystemTime;
 
     use canopy_ble::link::Live;
@@ -140,7 +140,7 @@ mod tests {
 
     use super::*;
 
-    fn state(percent: Option<u8>, flags: u16) -> Snapshot {
+    pub fn state(percent: Option<u8>, flags: u16) -> Snapshot {
         Snapshot {
             phase: Phase::Connected,
             live: Some(Live {

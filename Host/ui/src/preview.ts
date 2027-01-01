@@ -1,5 +1,6 @@
 // Shows a page state in an ordinary browser, without the C6 or the Rust side:
-// /preview.html?state=<name>, with &window for the larger window. Not part of Canopy.exe.
+// /preview.html?state=<name>, with &window for the larger window,
+// &ask for the question about starting with Windows. Not part of Canopy.exe.
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import type { LinkView, LiveView } from './lib/link.svelte'
 import type { Entry } from './lib/log'
@@ -113,13 +114,21 @@ function log(mv: boolean): Entry[] {
 const query = new URLSearchParams(location.search)
 const name = query.get('state') ?? ''
 const state = states[name]
+let autostart = false
+let answered = false
 if (state) {
   mockWindows(query.has('window') ? 'window' : 'main')
   mockIPC(
-    async (command) => {
+    async (command, args) => {
       if (command === 'link_state') return state
       if (command === 'log_entries') return query.has('empty') ? [] : log(query.has('mv'))
       if (command === 'last_watered') return Date.now() / 1000 - 3 * 86_400
+      if (command === 'autostart') return { on: autostart, ask: query.has('ask') && !answered }
+      if (command === 'set_autostart') {
+        autostart = (args as { on: boolean }).on
+        answered = true
+        return
+      }
       if (command === 'act') throw 'The C6 is busy: try again.'
       if (command === 'pair') {
         await new Promise((r) => setTimeout(r, 2000))

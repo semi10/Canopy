@@ -6,7 +6,9 @@
   import Log from './Log.svelte'
   import Offline from './Offline.svelte'
   import Settings from './Settings.svelte'
+  import Switch from './Switch.svelte'
   import type { LinkView, LiveView } from './lib/link.svelte'
+  import { Startup } from './lib/startup.svelte'
 
   const {
     view,
@@ -20,12 +22,16 @@
   } = $props()
   const connected = $derived(view.phase === 'connected')
 
+  const startup = new Startup()
+
   const TABS = { log: 'Log', settings: 'Settings', calibration: 'Calibration' }
   type Tab = keyof typeof TABS
   // Where the popup or the tray menu opened it, and opens it again.
   let tab = $state<Tab>(location.hash === '#settings' ? 'settings' : 'log')
   void listen<Tab>('tab', (e) => (tab = e.payload))
 </script>
+
+<svelte:window onfocus={() => startup.load()} />
 
 <nav>
   {#each Object.entries(TABS) as [id, name] (id)}
@@ -46,6 +52,16 @@
 {:else if tab !== 'log'}
   {@render instead()}
 {/if}
+<!-- This computer's own setting, so it also works without the C6. -->
+<div class="computer" hidden={tab !== 'settings'}>
+  <Switch
+    label="Start Canopy with Windows"
+    on={startup.on ?? false}
+    disabled={startup.on === null || startup.busy}
+    onclick={() => startup.set(!startup.on)}
+  />
+  {#if startup.error}<p class="error" role="alert">{startup.error}</p>{/if}
+</div>
 
 <style>
   nav {
@@ -68,6 +84,11 @@
     color: var(--ink);
     font-weight: 600;
     border-bottom-color: var(--green);
+  }
+
+  .computer {
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
   }
 
   div:not([hidden]) {

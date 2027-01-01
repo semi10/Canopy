@@ -7,10 +7,12 @@
 mod icon;
 mod log_view;
 mod popup;
+mod startup;
+mod toast;
 mod tray;
 mod view;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use canopy_ble::link::Bluetooth;
@@ -26,6 +28,9 @@ use view::{LinkView, sentence};
 
 /// How long quitting waits for the connection to close, so the C6 has the place free.
 const CLOSING: Duration = Duration::from_secs(3);
+
+/// Started with this, Canopy shows a notification, to see that the system lets it.
+const TEST_TOAST: &str = "--test-toast";
 
 /// The link, or why it could not start (the log copy cannot be read or written).
 struct TheLink(Result<Link, String>);
@@ -188,22 +193,43 @@ async fn close_popup(app: AppHandle) {
     popup::close(&app);
 }
 
-fn start_link(app: &AppHandle, mut tray: Tray) -> Result<Link, String> {
+/// Started with these arguments, or started again with them while already running.
+fn started(app: &AppHandle, arguments: &[String]) {
+    let has = |argument: &str| arguments.iter().any(|a| a == argument);
+    if has(TEST_TOAST) {
+        toast::show(app, toast::Toast::Test);
+    } else if !has(startup::ARGUMENT) {
+        // Started by hand: without it nothing would seem to happen, as Windows keeps new
+        // tray icons out of sight.
+        popup::open(app);
+    }
+}
+
+/// The app's own folder: the copy of the log and the app's settings.
+fn data_folder(app: &AppHandle) -> Result<PathBuf, String> {
     let folder = app
         .path()
         .app_local_data_dir()
         .map_err(|e| sentence(&e.to_string()))?;
     std::fs::create_dir_all(&folder)
         .map_err(|e| format!("The folder {} could not be made: {e}", folder.display()))?;
+    Ok(folder)
+}
+
+fn start_link(app: &AppHandle, folder: &Path, mut tray: Tray) -> Result<Link, String> {
     let log = folder.join("log.bin");
     app.manage(LogFile(log.clone()));
     let link = Link::start(Bluetooth::default(), &log).map_err(|e| sentence(&e.to_string()))?;
     let mut state = link.state();
     let app = app.clone();
+    let mut watch = toast::Watch::default();
     tauri::async_runtime::spawn(async move {
         while state.changed().await.is_ok() {
             let now = state.borrow_and_update().clone();
             tray.show(&now);
+            for problem in watch.new_problems(&now) {
+                toast::show(&app, problem);
+            }
             let view = LinkView::from(&now);
             // It fails only while the app is closing.
             let _ = app.emit("link", view);
@@ -215,9 +241,16 @@ fn start_link(app: &AppHandle, mut tray: Tray) -> Result<Link, String> {
 fn main() {
     tauri::Builder::default()
         // First, as it asks: starting Canopy again opens the running one.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            popup::open(app)
+        .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+            started(app, &arguments)
         }))
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("Canopy")
+                .arg(startup::ARGUMENT)
+                .build(),
+        )
         .manage(popup::Popup::default())
         .invoke_handler(tauri::generate_handler![
             link_state,
@@ -228,13 +261,22 @@ fn main() {
             last_watered,
             open_window,
             fit_popup,
-            close_popup
+            close_popup,
+            startup::autostart,
+            startup::set_autostart
         ])
         .setup(|app| {
             let handle = app.handle().clone();
             let tray = Tray::new(&handle)?;
+            let folder = data_folder(&handle);
+            let settings = folder.clone().unwrap_or_default().join("settings.json");
+            app.manage(startup::Settings::load(settings));
+            startup::correct_path(&handle);
+            toast::prepare(&handle);
             // The link needs to be started from within the runtime.
-            let link = tauri::async_runtime::block_on(async move { start_link(&handle, tray) });
+            let link = tauri::async_runtime::block_on(async move {
+                folder.and_then(|folder| start_link(&handle, &folder, tray))
+            });
             app.manage(TheLink(link));
             // Made here and not by Tauri, so no page can ask for the link before it is there.
             for window in &app.config().app.windows {
@@ -244,9 +286,7 @@ fn main() {
                 let popup = popup.resizable(true);
                 popup.build()?;
             }
-            // Started by hand: without it nothing would seem to happen, as Windows keeps new
-            // tray icons out of sight.
-            popup::open(app.handle());
+            started(app.handle(), &std::env::args().collect::<Vec<_>>());
             Ok(())
         })
         .on_window_event(|window, event| {

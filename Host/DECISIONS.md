@@ -21,7 +21,7 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 | `btleplug` | **0.13.6** | `Host/Cargo.toml` + `Cargo.lock` |
 | Node.js | **22.22.1** | `Host/ui/.node-version` (added 2026-12-30, ADR-004) |
 | Svelte / Vite / TypeScript | **5.64.0** / 8.4.6 / 6.0.3 | `Host/ui/package.json` + `package-lock.json`. TypeScript stays on 6 while `svelte-check` supports 7 only experimentally |
-| Plugins (Phase 7) | notification 2.8.1, autostart 2.7.0, single-instance 2.5.5 | added when used |
+| Plugins (Phase 7) | notification 2.8.1, autostart 2.7.0, single-instance 2.5.5; `windows-registry` 0.6.1 (ADR-007) | `Host/Cargo.toml` + `Cargo.lock` |
 
 `Cargo.lock` is committed. Versions change only deliberately, updating this table.
 
@@ -142,3 +142,28 @@ Host-specific ADRs. System-wide decisions are in [System/DECISIONS.md](../System
 - **A red "!" badge over the coloured tree**: keeps the moisture colour, but is hard to read when small.
 - **Grey or green without a valid %**: grey hides whether the C6 is connected; green suggests wet soil.
 - **44 image files**: rejected, all to be redone for every change of colour or shape.
+
+---
+
+## ADR-007: Notifications and starting with Windows
+
+**Date**: 2027-01-01
+**Status**: Accepted (task 7.7)
+
+**Context**: The app notifies on a fault and on the daily-limit warning, also when it finds one on connecting (System ADR-011), and can start with Windows (ADR-005). `Canopy.exe` is portable, and Windows drops notifications from a program that no installer has made known.
+
+**Decision**:
+- **Known to Windows:** at every start the app enters its name and icon under `HKCU\Software\Classes\AppUserModelId\io.github.semi10.canopy`, for this user only and without admin rights. The icon is a file beside the log copy.
+- **Once per problem:** a notification comes when a flag goes up, not with every Status. A short loss of the connection does not repeat it. After more than an hour without the C6, or a restart of the app, a problem still there counts as new.
+- **A click on the notification** opens the popup, where the fault is confirmed.
+- **Starting with Windows:** the `autostart` plugin's entry in the user's `Run` key, with `--autostart`, which keeps the popup closed. The popup asks once, when it first shows the C6's values; the answer is in `settings.json` beside the log copy. At every start an entry that is on is written again with the exe's present path. One switched off in the Task Manager counts as off and is left alone.
+- **`Canopy.exe --test-toast`** shows a test notification, also from the running app.
+
+**Reasoning**: A fault can be confirmed with the C6's button while the PC sleeps and come back before it wakes, which looks the same as one that never went away; the hour covers that, and repeats an unsolved problem once each morning. A real fault needs a failed watering, so without the test option nobody would know whether Windows shows the notifications until one is needed.
+
+**Alternatives considered**:
+- **Borrow PowerShell's identity** (the usual shortcut for portable programs): rejected, the notifications would carry its name.
+- **An installer, or a Start menu shortcut with the identity**: rejected, the app is portable and a shortcut breaks when the exe moves.
+- **Notify on every reconnect**: rejected, a weak connection would repeat the same problem all day.
+
+**Consequences**: Deleting the exe leaves two small registry entries and the data folder behind; the switch in Settings removes the autostart one. A click on a notification that has already moved to the notification centre may do nothing.

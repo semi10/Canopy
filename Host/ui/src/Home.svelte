@@ -5,7 +5,9 @@
   import Notice from './Notice.svelte'
   import Offline from './Offline.svelte'
   import PumpRun from './PumpRun.svelte'
+  import Switch from './Switch.svelte'
   import { when } from './lib/log'
+  import { Startup } from './lib/startup.svelte'
   import { link, type Action, type Blocker, type LinkView, type LiveView } from './lib/link.svelte'
 
   const { view, live }: { view: LinkView; live: LiveView } = $props()
@@ -49,12 +51,16 @@
     live.automatic ? live.blockers.map((b) => REASONS[b]).filter((r) => r !== undefined) : [],
   )
 
+  const startup = new Startup()
+
   let error = $state<string | null>(null)
   async function act(action: Action) {
     error = null
     error = await link.act(action)
   }
 </script>
+
+<svelte:window onfocus={() => startup.load()} />
 
 <Offline {view} {live} />
 
@@ -90,6 +96,18 @@
   </Notice>
 {/if}
 
+{#if startup.ask}
+  <section>
+    <h2>Start Canopy with Windows?</h2>
+    <p>It then tells you when a watering did not work. You can change this in Settings.</p>
+    <div>
+      <button class="main" disabled={startup.busy} onclick={() => startup.set(true)}>Yes</button>
+      <button disabled={startup.busy} onclick={() => startup.set(false)}>No</button>
+    </div>
+    {#if startup.error}<p class="error" role="alert">{startup.error}</p>{/if}
+  </section>
+{/if}
+
 <div class={['values', { old: !connected }]}>
   <Gauge percent={live.percent} critical={live.critical} />
   <ul class="muted">
@@ -107,19 +125,12 @@
   </ul>
 </div>
 
-<div class="switch-row">
-  <span id="automatic">Automatic watering</span>
-  <button
-    class="switch"
-    role="switch"
-    aria-checked={live.automatic}
-    aria-labelledby="automatic"
-    {disabled}
-    onclick={() => act({ do: 'automatic', on: !live.automatic })}
-  >
-    <span></span>
-  </button>
-</div>
+<Switch
+  label="Automatic watering"
+  on={live.automatic}
+  {disabled}
+  onclick={() => act({ do: 'automatic', on: !live.automatic })}
+/>
 {#if waiting.length > 0}
   <p class="muted">On, but it cannot water yet: {waiting.join(', ')}.</p>
 {/if}
@@ -149,6 +160,27 @@
 </footer>
 
 <style>
+  section {
+    display: grid;
+    gap: 6px;
+    padding: 12px 14px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  section div {
+    display: flex;
+    gap: 10px;
+    margin-top: 4px;
+  }
+
   .values {
     display: flex;
     align-items: center;
@@ -166,38 +198,6 @@
     list-style: none;
     display: grid;
     gap: 4px;
-  }
-
-  .switch-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .switch {
-    width: 44px;
-    height: 24px;
-    padding: 3px;
-    display: flex;
-    background: var(--off);
-    border: 0;
-    border-radius: 12px;
-  }
-
-  .switch span {
-    width: 18px;
-    height: 18px;
-    background: #ffffff;
-    border-radius: 9px;
-    transition: transform 0.12s;
-  }
-
-  .switch[aria-checked='true'] {
-    background: var(--green);
-  }
-
-  .switch[aria-checked='true'] span {
-    transform: translateX(20px);
   }
 
   footer {
