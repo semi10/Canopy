@@ -90,9 +90,7 @@ static bool parse_ac(int argc, char **argv, ir_electra_t *ac)
 
 static int send_electra(uint64_t code)
 {
-    uint32_t raw[IR_ELECTRA_RAW_MAX];
-    size_t n = ir_electra_encode(code, raw);
-    if (n == 0 || ir_send_raw(raw, n) != ESP_OK) {
+    if (ir_send_electra(code) != ESP_OK) {
         return 1;
     }
     /* in two parts: the console's printf may not take 64-bit values */

@@ -16,6 +16,45 @@ pub struct Change {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcPower {
+    Off = 0,
+    /// Leave the power as it is.
+    Keep = 1,
+    /// Off to on, on to off.
+    Switch = 2,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcMode {
+    Cool = 1,
+    Heat = 2,
+    Auto = 3,
+    Dry = 4,
+    Fan = 5,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcFan {
+    Low = 0,
+    Medium = 1,
+    High = 2,
+    Auto = 3,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ac {
+    pub power: AcPower,
+    pub mode: AcMode,
+    /// [`Ac::TEMP_C`]; the C6 refuses anything else.
+    pub temp_c: u8,
+    pub fan: AcFan,
+}
+
+impl Ac {
+    pub const TEMP_C: std::ops::RangeInclusive<u8> = 16..=30;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     /// Unix seconds UTC. Send it just after a whole second.
     SetTime(u32),
@@ -30,6 +69,8 @@ pub enum Command {
     ReformatLog,
     /// Runs the pump for 10 s: the ml measured is the flow rate in 0.1 ml/s.
     FlowRun,
+    /// One infrared frame with the full state. The C6 keeps nothing (System ADR-008).
+    Ac(Ac),
 }
 
 impl Command {
@@ -44,6 +85,7 @@ impl Command {
             Self::ClearSettingsReset => 7,
             Self::ReformatLog => 8,
             Self::FlowRun => 9,
+            Self::Ac(_) => 10,
         }
     }
 
@@ -75,6 +117,7 @@ impl Command {
                     b.extend(v.unwrap_or_default().to_le_bytes());
                 }
             }
+            Self::Ac(a) => b.extend([a.power as u8, a.mode as u8, a.temp_c, a.fan as u8]),
             _ => {}
         }
         b
@@ -114,6 +157,7 @@ impl Code {
             19 => "replaced by a newer request",
             20 => "the pump did not start",
             21 => "the C6 is busy: try again",
+            22 => "the infrared signal could not be sent",
             n => return format!("the C6 answered with code {n}, unknown to this program"),
         }
         .to_owned()
@@ -196,6 +240,17 @@ mod tests {
         ] {
             assert_eq!(c.encode(10), [1, 10, op]);
         }
+    }
+
+    #[test]
+    fn ac() {
+        let ac = Ac {
+            power: AcPower::Switch,
+            mode: AcMode::Cool,
+            temp_c: 22,
+            fan: AcFan::High,
+        };
+        assert_eq!(Command::Ac(ac).encode(12), [1, 12, 10, 2, 1, 22, 2]);
     }
 
     #[test]

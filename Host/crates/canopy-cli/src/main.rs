@@ -1,5 +1,4 @@
 //! `canopy-cli`: drives the Canopy C6 over BLE without the tray app.
-//! The AC follows in Phase 6.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -11,7 +10,7 @@ use canopy_ble::{Event, LogStore, Session, btleplug, pairing};
 use canopy_proto::command::Code;
 use canopy_proto::log::{Record, Time};
 use canopy_proto::status::{Flags, Pump};
-use canopy_proto::{Change, Command as Request, Settings, Status};
+use canopy_proto::{Ac, AcFan, AcMode, AcPower, Change, Command as Request, Settings, Status};
 use clap::{Parser, Subcommand, ValueEnum};
 use tokio::time::Instant;
 
@@ -85,6 +84,17 @@ enum Command {
     Calibrate { point: Point },
     /// Flow calibration. RUNS THE PUMP for 10 s: catch the water and measure it
     FlowRun,
+    /// Send the AC a full state by infrared. It gives no answer: look at the AC
+    Ac {
+        mode: Mode,
+        /// Temperature in °C, 16-30
+        #[arg(value_parser = clap::value_parser!(u8).range(16..=30))]
+        temperature: u8,
+        fan: Fan,
+        /// Also switch the power over: off to on, on to off
+        #[arg(long)]
+        power: bool,
+    },
     /// Clear the "settings were reset" flag
     ClearReset,
     /// Fetch the new log records into a file and show the newest
@@ -101,6 +111,53 @@ enum Command {
     },
     /// Erase the log and start it again. Refused unless the log is unavailable
     ReformatLog,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Mode {
+    Cool,
+    Heat,
+    Auto,
+    Dry,
+    Fan,
+    /// The separate "off" code
+    Off,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Fan {
+    Low,
+    Med,
+    High,
+    Auto,
+}
+
+fn ac(mode: Mode, temp_c: u8, fan: Fan, switch: bool) -> anyhow::Result<Ac> {
+    anyhow::ensure!(
+        !(switch && matches!(mode, Mode::Off)),
+        "`off` and --power exclude each other"
+    );
+    Ok(Ac {
+        power: match mode {
+            Mode::Off => AcPower::Off,
+            _ if switch => AcPower::Switch,
+            _ => AcPower::Keep,
+        },
+        mode: match mode {
+            Mode::Cool | Mode::Off => AcMode::Cool,
+            Mode::Heat => AcMode::Heat,
+            Mode::Auto => AcMode::Auto,
+            Mode::Dry => AcMode::Dry,
+            Mode::Fan => AcMode::Fan,
+        },
+        temp_c,
+        fan: match fan {
+            Fan::Low => AcFan::Low,
+            Fan::Med => AcFan::Medium,
+            Fan::High => AcFan::High,
+            Fan::Auto => AcFan::Auto,
+        },
+    })
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -165,6 +222,12 @@ async fn main() -> anyhow::Result<ExitCode> {
         Command::Stop => send(Request::StopPump).await,
         Command::Calibrate { point } => calibrate(matches!(point, Point::Wet)).await,
         Command::FlowRun => send(Request::FlowRun).await,
+        Command::Ac {
+            mode,
+            temperature,
+            fan,
+            power,
+        } => send(Request::Ac(ac(mode, temperature, fan, power)?)).await,
         Command::ClearReset => send(Request::ClearSettingsReset).await,
         Command::Log {
             file,
@@ -302,6 +365,7 @@ async fn send(request: Request) -> anyhow::Result<ExitCode> {
         Request::FlowRun => println!(
             "The pump runs for 10 s. Then: canopy-cli set --flow <the ml measured, divided by 10>"
         ),
+        Request::Ac(_) => println!("The C6 sent the infrared signal. Did the AC react?"),
         _ => print_status(&status),
     }
     Ok(ExitCode::SUCCESS)

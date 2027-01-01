@@ -106,7 +106,7 @@ A client writes a command and gets one result, as a notification on the same cha
 | 7 | Clear *settings reset* | | Once the user has been told |
 | 8 | Reformat the log | | Only while *log unavailable* is set. Takes up to a few seconds, and later commands wait for it. The log starts again from record 1 |
 | 9 | Flow calibration run | | Runs the pump for **10 s**, whatever the amount. The client then asks for the ml measured and sets the flow rate to it: ml in 10 s = 0.1 ml/s. At the largest flow rate this gives 500 ml, the limit for a run |
-| 10 | AC | | Reserved for Phase 6: full state (power, mode, temperature, fan) |
+| 10 | AC | u8 power, u8 mode, u8 temperature, u8 fan (4 bytes) | Sends the full state as one IR frame; the C6 keeps nothing (ADR-008). **Power:** 0 off, 1 leave it as it is, 2 switch it over (off to on, on to off). **Mode:** 1 cool, 2 heat, 3 auto, 4 dry, 5 fan. **Temperature:** 16-30 °C. **Fan:** 0 low, 1 medium, 2 high, 3 auto. Any other value is *malformed*. OK means the frame was sent: the AC gives no answer. Added in FW task 6.5; whether the AC obeys "off" is tested in FW task 6.3, and how clients use *power* is decided in 6.4 |
 
 **Result (8 bytes):**
 
@@ -148,6 +148,7 @@ The numbers never change. The C6 sends the code; the client words it.
 | 19 | Log transfer replaced by a newer request, or cancelled | |
 | 20 | The pump did not start | |
 | 21 | Busy: too many commands waiting, try again | |
+| 22 | AC: the infrared frame could not be sent | |
 
 A client that gets a code it doesn't know shows the number.
 
